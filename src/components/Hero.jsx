@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import heroImg from '../assets/photos/chata-ohniste.webp';
+import christmasOfferImg from '../assets/photos/volne-vanoce-2026.jpg';
 import { ReserveButton, ScrollCue } from './ui.jsx';
 import './Hero.css';
 
 export default function Hero() {
   const bgRef = useRef(null);
-  const [newYearAvailable, setNewYearAvailable] = useState(false);
+  const [christmasAvailable, setNewYearAvailable] = useState(false);
 
-  // Upozornění na volný Silvestr zobrazujeme pouze tehdy, pokud kalendář
-  // potvrdí, že v období 29.12.2026–3.1.2027 není žádný obsazený termín.
+  // Upozornění na volné Vánoce zobrazujeme pouze tehdy, pokud kalendář
+  // potvrdí, že v období 22.12.2026–26.12.2026 není žádný obsazený termín.
   // Poptávky čekající na zálohu neblokují termín (dle VOP).
   useEffect(() => {
     let active = true;
@@ -19,7 +20,7 @@ export default function Hero() {
         const data = await response.json();
         if (!data.ok || !Array.isArray(data.occupied)) return;
         const noConflict = data.occupied.every((period) =>
-          '2026-12-29' >= period.end || '2027-01-03' <= period.start
+          '2026-12-22' >= period.end || '2026-12-26' <= period.start
         );
         if (active) setNewYearAvailable(noConflict);
       } catch {
@@ -94,12 +95,9 @@ export default function Hero() {
             <path d="M58 11C65 14 72 12 77 6C70 1 63 4 58 11Z" fill="currentColor"/>
           </svg>
         </div>
-        {newYearAvailable && (
-          <a className="hero__announcement hero__announcement--newyear" style={{ '--d': '1100ms' }} href="#rezervace" aria-label="Silvestr 2026 je volný, vybrat termín pobytu">
-            <span className="hero__announcement-kicker">SILVESTR 2026</span>
-            <strong>VOLNÝ!</strong>
-            <span className="hero__announcement-detail">1–5 nocí · 40 000 Kč</span>
-            <span className="hero__announcement-link">Vybrat termín <span aria-hidden="true">→</span></span>
+        {christmasAvailable && (
+          <a className="hero__announcement hero__announcement--christmas" style={{ '--d': '1100ms' }} href="#rezervace" aria-label="Volné Vánoce 22. až 26. prosince 2026, vybrat termín pobytu">
+            <img src={christmasOfferImg} alt="Volné Vánoce 22.–26. 12. 2026 – Chata Hliněnka" loading="eager" />
           </a>
         )}
       </div>
