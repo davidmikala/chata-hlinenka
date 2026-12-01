@@ -9,7 +9,7 @@ import './ui.css';
  *  - dark   : černý rámeček na světlém pozadí
  *  - primary: plné zelené tlačítko
  */
-export function ReserveButton({ variant = 'light', size = 'lg', href = '#rezervace', children = 'Rezervovat', className = '' }) {
+export function ReserveButton({ variant = 'light', size = 'lg', href = '#rezervace', children = 'Poptat termín', className = '' }) {
   return (
     <a href={href} className={`btn btn--${variant} btn--${size} ${className}`}>
       <span className="btn__label">{children}</span>
