@@ -218,6 +218,106 @@ function echalupy_conflict(array $d, string $start, string $end): bool {
     return false;
 }
 
+function megaubytko_feed_url(string $input): ?string {
+    $url = trim($input);
+    if ($url === '' || strlen($url) > 2000 || preg_match('/[\x00-\x20]/', $url)) return null;
+    $parts = parse_url($url);
+    if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https'
+        || isset($parts['user']) || isset($parts['pass'])
+        || isset($parts['port']) || isset($parts['fragment'])) return null;
+    $host = strtolower((string)($parts['host'] ?? ''));
+    // Jen domena megaubytko.cz a jeji subdomeny, nikdy libovolna externa URL.
+    if ($host !== 'www.megaubytko.cz' && $host !== 'megaubytko.cz') return null;
+    if (!preg_match('~^/ical-export/[0-9a-f-]+\\.ics$~i', (string)($parts['path'] ?? ''))) return null;
+    if (isset($parts['query'])) return null;
+    return $url;
+}
+function megaubytko_parse_ical(string $raw): ?array {
+    if (!str_contains($raw, 'BEGIN:VCALENDAR') || !str_contains($raw, 'END:VCALENDAR')) return null;
+    $raw = preg_replace("/\r\n[ \t]|\n[ \t]/", '', str_replace("\r\n", "\n", $raw));
+    preg_match_all('/BEGIN:VEVENT\s*\n(.*?)\nEND:VEVENT/s', $raw, $matches);
+    $events = [];
+    foreach (array_slice($matches[1] ?? [], 0, 1500) as $body) {
+        if (preg_match('/^STATUS:CANCELLED\s*$/mi', $body) || preg_match('/^TRANSP:TRANSPARENT\s*$/mi', $body)) continue;
+        if (preg_match('/^UID:(.*)$/mi', $body, $uid) &&
+            str_contains(strtolower(trim($uid[1])), '@chatahlinenka.cz')) continue;
+        // Celodenni obsazenost i datum-cas; odjezd je podle iCalendar vylucny.
+        if (!preg_match('/^DTSTART(?:;[^:\n]+)?:([0-9]{8})/mi', $body, $start)
+            || !preg_match('/^DTEND(?:;[^:\n]+)?:([0-9]{8})/mi', $body, $end)) continue;
+        $a = substr($start[1], 0, 4).'-'.substr($start[1], 4, 2).'-'.substr($start[1], 6, 2);
+        $b = substr($end[1], 0, 4).'-'.substr($end[1], 4, 2).'-'.substr($end[1], 6, 2);
+        if (!valid_day($a) || !valid_day($b) || $a >= $b) continue;
+        // Pouze data: nikdy neprenasej jmena hostu z externiho feedu.
+        $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b];
+    }
+    return array_values($events);
+}
+function megaubytko_refresh(bool $force = false): array {
+    $settings = data_store(static function(array &$d, bool &$save): array {
+        return [
+            'url' => (string)($d['megaubytkoUrl'] ?? ''),
+            'lastAttempt' => (int)($d['megaubytkoLastAttempt'] ?? 0),
+            'count' => count($d['megaubytkoOccupied'] ?? []),
+            'lastOk' => (int)($d['megaubytkoLastOk'] ?? 0),
+            'error' => (string)($d['megaubytkoError'] ?? '')
+        ];
+    });
+    if ($settings['url'] === '') return ['enabled'=>false, 'count'=>0];
+    // Nespoustej sit pri kazde navsteve; maximalne 1 pokus za 10 min.
+    if (!$force && $settings['lastAttempt'] > time() - 600) {
+        return ['enabled'=>true, 'count'=>$settings['count'],
+            'lastOk'=>$settings['lastOk'],'error'=>$settings['error']];
+    }
+    data_store(static function(array &$d, bool &$save): void {
+        $d['megaubytkoLastAttempt'] = time(); $save = true;
+    });
+    $url = megaubytko_feed_url($settings['url']);
+    if (!$url) return ['enabled'=>true, 'count'=>$settings['count'],
+        'error'=>'Neplatná adresa externího kalendáře.'];
+    $context = stream_context_create([
+        'http'=>['method'=>'GET', 'timeout'=>7, 'follow_location'=>0,
+            'header'=>"User-Agent: ChataHlinenka-iCal/1.0\r\nAccept: text/calendar\r\n"],
+        'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true],
+    ]);
+    $handle = @fopen($url, 'rb', false, $context);
+    $raw = $handle ? stream_get_contents($handle, 1000001) : false;
+    if ($handle) fclose($handle);
+    $events = is_string($raw) && strlen($raw) <= 1000000 ? megaubytko_parse_ical($raw) : null;
+    if ($events !== null) {
+        $result = data_store(static function(array &$d, bool &$save) use ($url, $events): array {
+            if (($d['megaubytkoUrl'] ?? '') !== $url) return ['enabled'=>false, 'count'=>0];
+            $d['megaubytkoOccupied'] = $events;
+            $d['megaubytkoLastOk'] = time();
+            $d['megaubytkoError'] = '';
+            $save = true;
+            return ['enabled'=>true,'count'=>count($events),'lastOk'=>time(),'error'=>''];
+        });
+        return $result;
+    }
+    data_store(static function(array &$d, bool &$save): void {
+        $d['megaubytkoError'] = 'Kalendář se nepodařilo načíst. Používá se poslední úspěšná synchronizace.';
+        $save = true;
+    });
+    return ['enabled'=>true, 'count'=>$settings['count'], 'lastOk'=>$settings['lastOk'],
+        'error'=>'Kalendář se nepodařilo načíst. Používá se poslední úspěšná synchronizace.'];
+}
+function megaubytko_conflict(array $d, string $start, string $end): bool {
+    foreach ($d['megaubytkoOccupied'] ?? [] as $row) {
+        if ($start < ($row['end'] ?? '') && $end > ($row['start'] ?? '')) {
+            // Zpetny import vlastni rezervace MegaUbytko muze mit jine UID:
+            // shodny interval s jiz potvrzenou vlastni rezervaci ignorujeme.
+            $own = false;
+            foreach ($d['records'] ?? [] as $r) {
+                if (($r['status'] ?? '') === 'approved'
+                    && ($r['start'] ?? '') === ($row['start'] ?? '')
+                    && ($r['end'] ?? '') === ($row['end'] ?? '')) {$own = true; break;}
+            }
+            if (!$own) return true;
+        }
+    }
+    return false;
+}
+
 // Schválený ceník za celou chatu – balíčky pobytů, nikoli cena za každý den.
 // Staré orientační denní sazby z prototypu se pro výpočet nepoužívají.
 function pricing_values(array $d): array {
@@ -959,7 +1059,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = (string)($_GET['action'] ?? 'calendar');
 
 if ($method === 'GET') {
-    if ($action === 'calendar' || $action === 'admin') echalupy_refresh();
+    if ($action === 'calendar' || $action === 'admin') { echalupy_refresh(); megaubytko_refresh(); }
     if ($action === 'invoice-view' || $action === 'invoice-pdf') {
         $token = (string)($_GET['token'] ?? '');
         if (!preg_match('/^[0-9a-f]{48}$/D', $token)) err('Doklad nebyl nalezen.', 404);
@@ -997,7 +1097,8 @@ if ($method === 'GET') {
                 'occupied' => array_values(array_merge(
                     array_map(fn($r) => ['start' => $r['start'], 'end' => $r['end']],
                         array_values(array_filter($d['records'] ?? [], fn($r) => ($r['status'] ?? '') === 'approved'))),
-                    $d['echalupyOccupied'] ?? []
+                    $d['echalupyOccupied'] ?? [],
+                    $d['megaubytkoOccupied'] ?? []
                 )),
                 'pricing' => pricing_values($d),
             ];
@@ -1036,7 +1137,11 @@ if ($method === 'GET') {
             'echalupy' => ['configured'=>!empty($d['echalupyUrl']),
                 'lastOk'=>(int)($d['echalupyLastOk'] ?? 0),
                 'count'=>count($d['echalupyOccupied'] ?? []),
-                'error'=>(string)($d['echalupyError'] ?? '')]]);
+                'error'=>(string)($d['echalupyError'] ?? '')],
+            'megaubytko' => ['configured'=>!empty($d['megaubytkoUrl']),
+                'lastOk'=>(int)($d['megaubytkoLastOk'] ?? 0),
+                'count'=>count($d['megaubytkoOccupied'] ?? []),
+                'error'=>(string)($d['megaubytkoError'] ?? '')]]);
     }
     if ($action === 'session') send_json(['ok' => true, 'admin' => is_admin()]);
     err('Neznámý požadavek.', 404);
@@ -1052,7 +1157,7 @@ if ($origin) {
 $body = payload();
 
 // U verejnych poptavek pravidelne obnovit i zmeny z e-chalupy.
-if (in_array($action, ['inquiry','decision','block'], true)) echalupy_refresh();
+if (in_array($action, ['inquiry','decision','block'], true)) { echalupy_refresh(); megaubytko_refresh(); }
 
 if ($action === 'inquiry') {
     $start = (string)($body['start'] ?? ''); $end = (string)($body['end'] ?? '');
@@ -1074,7 +1179,7 @@ if ($action === 'inquiry') {
     // Nenápadná ochrana proti botům.
     if (trim((string)($body['website'] ?? '')) !== '') send_json(['ok' => true]);
     $result = data_store(function(array &$d, bool &$save) use($start, $end, $name, $phone, $email, $people, $adults, $children, $address, $message, $nights) {
-        if (overlaps($d['records'] ?? [], $start, $end) || echalupy_conflict($d, $start, $end)) {
+        if (overlaps($d['records'] ?? [], $start, $end) || (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end))) {
             return ['error' => 'Zvolený termín je obsazený v kalendáři Chaty Hliněnka nebo e-chalupy.cz.'];
         }
         $q = price_quote($d, $start, $end);
@@ -1328,7 +1433,7 @@ if ($action === 'decision') {
             if (!$validTransition) return ['error'=>'Tuto změnu stavu nelze provést.'];
             if ($status === 'approved' &&
                 (overlaps($d['records'] ?? [], $r['start'], $r['end'], $id)
-                 || echalupy_conflict($d, $r['start'], $r['end']))) {
+                 || (echalupy_conflict($d, $r['start'], $r['end']) || megaubytko_conflict($d, $r['start'], $r['end'])))) {
                 return ['error'=>'Termín mezitím potvrdila jiná rezervace. Platbu je nutné individuálně vypořádat.'];
             }
             if ($status === 'rejected' && !empty($r['depositPaidAt'])) {
@@ -1469,7 +1574,7 @@ if ($action === 'block') {
     check_dates($start, $end);
     $name = required_text($body['name'] ?? null, 120, 'důvod');
     $result = data_store(function(array &$d, bool &$save) use ($start, $end, $name) {
-        if (overlaps($d['records'], $start, $end) || echalupy_conflict($d, $start, $end)) return false;
+        if (overlaps($d['records'], $start, $end) || (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end))) return false;
         $d['records'][] = ['id' => bin2hex(random_bytes(12)), 'start' => $start, 'end' => $end,
             'name' => $name, 'status' => 'approved', 'source' => 'Ruční blokace', 'createdAt' => date(DATE_ATOM)];
         $save = true; return true;
@@ -1528,6 +1633,32 @@ if ($action === 'echalupy-config') {
 if ($action === 'echalupy-sync') {
     require_admin();
     $sync = echalupy_refresh(true);
+    send_json(['ok'=>true,'sync'=>$sync]);
+}
+if ($action === 'megaubytko-config') {
+    require_admin();
+    $url = trim((string)($body['url'] ?? ''));
+    if ($url !== '' && megaubytko_feed_url($url) === null) {
+        err('Vložte platný HTTPS odkaz iCal exportu z MegaUbytka.');
+    }
+    data_store(static function(array &$d, bool &$save) use ($url): void {
+        $d['megaubytkoUrl'] = $url;
+        $d['megaubytkoOccupied'] = [];
+        $d['megaubytkoLastAttempt'] = 0;
+        $d['megaubytkoLastOk'] = 0;
+        $d['megaubytkoError'] = '';
+        $save = true;
+    });
+    if ($url === '') send_json(['ok'=>true, 'message'=>'Propojení s MegaUbytkem bylo vypnuto.']);
+    $sync = megaubytko_refresh(true);
+    send_json(['ok'=>true, 'sync'=>$sync,
+        'message'=>empty($sync['error'])
+            ? 'MegaUbytko připojeno. Načteno obsazených intervalů: '.$sync['count'].'.'
+            : 'Odkaz byl uložen, ale MegaUbytko se zatím nepodařilo načíst. Zkontrolujte export.']);
+}
+if ($action === 'megaubytko-sync') {
+    require_admin();
+    $sync = megaubytko_refresh(true);
     send_json(['ok'=>true,'sync'=>$sync]);
 }
 if ($action === 'import-ical') {
