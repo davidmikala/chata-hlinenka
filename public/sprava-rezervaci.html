@@ -207,6 +207,7 @@ async function refresh(){
        (r.status==='pending'?'<button class="secondary" data-act="invoice-customer" data-id="'+escapeHtml(r.id)+'">Fakturační údaje hosta</button><button class="secondary" data-act="set-agreed-price" data-id="'+escapeHtml(r.id)+'">Upravit sjednanou cenu</button>':'')+
        (r.status==='approved'&&r.invoiceBalanceId&&!r.balancePaidAt?'<button data-act="record-balance" data-id="'+escapeHtml(r.id)+'">Doplatek přijat – vystavit vyúčtování</button>':'')+
        (r.source==='Web'?'<button class="secondary" data-act="retry" data-id="'+escapeHtml(r.id)+'">Znovu poslat upozornění</button>':'')+
+       (r.name==='David test'?'<button class="danger" data-act="delete-test-david" data-id="'+escapeHtml(r.id)+'">Smazat TEST včetně dokladů</button>':'')+
        '<button class="secondary" data-act="delete" data-id="'+escapeHtml(r.id)+'">Smazat záznam</button></div></div>';
     }).join(''):'<p>Zatím nejsou žádné poptávky.</p>';
     for (const [key, value] of Object.entries({offShort:20000, offWeek:28000, extraNight:5000, summerShort:28000, summerWeek:35000})) {
@@ -237,6 +238,15 @@ byId('records').onclick=async(e)=>{
     if(value===null)return;
     if(!/^\d+$/.test(value.trim())){feedback('Zadejte cenu v celých Kč.',true);return;}
     try{await post('set-agreed-price',{id,price:Number(value.trim())});feedback('Cena uložena.');await refresh();}catch(err){feedback(err.message,true);}
+    return;
+  }
+  if(act==='delete-test-david'){
+    if(!confirm('SMAZAT VZOROVOU REZERVACI DAVID TEST včetně všech neuhrazených dokladů? Tato operace je nevratná.'))return;
+    try{
+      const d=await post('delete-test-david',{id});
+      feedback('Testovací rezervace David test odstraněna. Smazaných testovacích dokladů: '+d.removedDocuments+'.');
+      await refresh();
+    }catch(err){feedback(err.message,true);}
     return;
   }
   if(act==='delete'&&!confirm('Opravdu odstranit tento záznam? Rezervace s fakturami nelze mazat.'))return;

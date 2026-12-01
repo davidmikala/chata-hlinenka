@@ -1582,6 +1582,67 @@ if ($action === 'block') {
     if (!$result) err('Termín je obsazený.', 409);
     send_json(['ok' => true]);
 }
+// Jednorazovy uklid zkusebni rezervace. Jen pres prihlasenou administraci.
+// Nikdy neodstranuje zaplacene doklady ani jine nez presne pojmenovane testy.
+if ($action === 'delete-test-david') {
+    require_admin();
+    $id = required_text($body['id'] ?? null, 80, 'ID');
+    $answer = data_store(function(array &$d, bool &$save) use ($id): array {
+        $record = null;
+        foreach ($d['records'] ?? [] as $r) {
+            if (($r['id'] ?? '') === $id) { $record = $r; break; }
+        }
+        if ($record === null) err('Testovací rezervace nenalezena.', 404);
+        if (trim((string)($record['name'] ?? '')) !== 'David test') {
+            err('Tato funkce je určena výhradně pro rezervaci David test.', 403);
+        }
+        if (!empty($record['depositPaidAt']) || !empty($record['balancePaidAt'])
+            || !empty($record['depositAmountPaid'])) {
+            err('Rezervace obsahuje zaznamenanou platbu. Nelze ji bezpečně odstranit.', 409);
+        }
+        $linked = array_values(array_filter($d['invoices'] ?? [],
+            fn($inv) => ($inv['reservationId'] ?? '') === $id));
+        foreach ($linked as $inv) {
+            if (($inv['status'] ?? '') !== 'issued' || !in_array(($inv['type'] ?? ''),
+                ['deposit', 'balance', 'full'], true)) {
+                err('Rezervace obsahuje uhrazený nebo jiný než testovací platební doklad.', 409);
+            }
+        }
+        $d['records'] = array_values(array_filter($d['records'] ?? [],
+            fn($r) => ($r['id'] ?? '') !== $id));
+        $d['invoices'] = array_values(array_filter($d['invoices'] ?? [],
+            fn($inv) => ($inv['reservationId'] ?? '') !== $id));
+        // Nevyuzita cisla testovacich dokladu se uvolni, jen pokud jde o konec rady.
+        // Zachovej radu i pri pripadnych naslednych vystavenych dokladech.
+        $prefixes = ['deposit'=>'Z', 'balance'=>'D', 'final'=>'F', 'full'=>'F'];
+        $keys = [];
+        foreach ($linked as $inv) {
+            $no = (string)($inv['number'] ?? '');
+            if (preg_match('/^([ZDF])(20[0-9]{2})-([0-9]{4})$/D', $no, $m)) {
+                $typ = ($inv['type'] ?? '') === 'full' ? 'final' : ($inv['type'] ?? '');
+                $keys[$m[2].'-'.$typ] = [$m[1], $m[2]];
+            }
+        }
+        foreach ($keys as $key => [$prefix, $year]) {
+            $max = 0;
+            foreach ($d['invoices'] as $inv) {
+                if (preg_match('/^'.preg_quote($prefix, '/').preg_quote($year, '/').'-([0-9]{4})$/D',
+                    (string)($inv['number'] ?? ''), $m)) $max = max($max, (int)$m[1]);
+            }
+            $current = (int)($d['invoiceSequences'][$key] ?? 0);
+            $removedNumbers = [];
+            foreach ($linked as $inv) {
+                if (preg_match('/^'.preg_quote($prefix, '/').preg_quote($year, '/').'-([0-9]{4})$/D',
+                    (string)($inv['number'] ?? ''), $m)) $removedNumbers[(int)$m[1]] = true;
+            }
+            while ($current > $max && isset($removedNumbers[$current])) $current--;
+            $d['invoiceSequences'][$key] = $current;
+        }
+        $save = true;
+        return ['removedDocuments'=>count($linked)];
+    });
+    send_json(['ok'=>true] + $answer);
+}
 if ($action === 'delete') {
     $id = required_text($body['id'] ?? null, 80, 'ID');
     $r = data_store(function(array &$d, bool &$save) use ($id) {
