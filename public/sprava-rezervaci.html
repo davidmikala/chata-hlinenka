@@ -57,9 +57,30 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
 <div id="admin" class="hidden">
   <div class="row" style="justify-content:space-between">
     <div><h1>Správa rezervací</h1><p class="muted">Poptávky, čekání na zálohu, potvrzené termíny, ceník a iCal</p></div>
-    <button class="secondary" id="logout">Odhlásit</button>
+    <div class="row"><button id="toggleManual" type="button">+ Nová rezervace</button>    <button class="secondary" id="logout">Odhlásit</button></div>
   </div>
   <div class="kpis" id="kpis"></div>
+  <section class="panel hidden" id="manualPanel">
+    <h2>Nová rezervace – ruční zadání</h2>
+    <p class="muted">Záznam se uloží jako nová poptávka. Zálohová faktura se vystaví až po kliknutí na „Odsouhlasit – záloha 50 %“ u daného hosta. Vystavení faktury ji zároveň odešle e-mailem. Termín se v obsazenosti zablokuje po potvrzení přijetí platby.</p>
+    <form id="manualForm">
+      <div class="grid2">
+        <label>Jméno a příjmení hosta<input id="mrName" maxlength="100" required autocomplete="off"></label>
+        <label>E-mail hosta<input id="mrEmail" type="email" maxlength="150" required autocomplete="off"></label>
+        <label>Telefon<input id="mrPhone" type="tel" maxlength="40" required></label>
+        <label>Fakturační adresa (lze doplnit později)<input id="mrAddress" maxlength="300"></label>
+        <label>Datum příjezdu<input id="mrStart" type="date" required></label>
+        <label>Datum odjezdu<input id="mrEnd" type="date" required></label>
+        <label>Počet dospělých<input id="mrAdults" type="number" min="1" max="12" value="2" required></label>
+        <label>Počet dětí<input id="mrChildren" type="number" min="0" max="11" value="0" required></label>
+        <label>Celková sjednaná cena pobytu (Kč)<input id="mrPrice" type="number" min="1000" max="1000000" step="1" required></label>
+        <label>Předpokládaná záloha (50 %)<input id="mrDeposit" readonly placeholder="Vypočítá se automaticky"></label>
+      </div>
+      <label>Poznámka k rezervaci<textarea id="mrMessage" rows="2" maxlength="2000"></textarea></label>
+      <p class="muted">Pozor: při příjezdu do 5 dnů systém podle stávajících pravidel vystaví platbu 100 % namísto zálohy.</p>
+      <div class="row" style="margin-top:14px"><button type="submit" id="saveManual">Uložit novou rezervaci</button><button type="button" class="secondary" id="cancelManual">Zavřít</button></div>
+    </form>
+  </section>
   <section class="panel">
     <h2>Fakturační údaje a automatické doklady</h2>
     <p id="billingStatus" class="notice">Načítám fakturační nastavení…</p>
@@ -143,6 +164,7 @@ const byId=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const pretty=s=>s?new Date(s+'T12:00:00').toLocaleDateString('cs-CZ'):'—';
 const money=n=>n==null?'Cena na vyžádání':Number(n).toLocaleString('cs-CZ')+' Kč';
+const createdAt=s=>{if(!s)return 'Neuvedeno';const d=new Date(s);return Number.isNaN(d.getTime())?'Neuvedeno':d.toLocaleString('cs-CZ',{dateStyle:'short',timeStyle:'short'});};
 function feedback(t,error=false){byId('feedback').textContent=t;byId('feedback').className=error?'warning':'notice';}
 async function get(action){
   const r=await fetch(API+'?action='+encodeURIComponent(action),{cache:'no-store',credentials:'same-origin'});
@@ -198,6 +220,7 @@ async function refresh(){
         '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+'</span>'+
         '<button class="secondary" data-act="resend-invoice" data-id="'+escapeHtml(doc.id)+'">Znovu poslat</button></div>').join('')+'</div>':'';
       return '<div class="record"><div class="top"><strong>'+escapeHtml(r.name)+'</strong><span class="status '+escapeHtml(r.status)+'">'+escapeHtml(status)+'</span></div>'+
+       '<p><b>Vytvořeno:</b> '+escapeHtml(createdAt(r.createdAt))+'</p>'+ 
        '<p>'+pretty(r.start)+' – '+pretty(r.end)+' · '+escapeHtml(r.people??'')+' osob · '+escapeHtml(r.source??'')+'</p>'+
        '<p>'+escapeHtml(r.email??'')+' '+escapeHtml(r.phone??'')+'</p><p>'+money(r.price)+' · '+escapeHtml(r.message??'')+'</p>'+
        '<p><b>Fakturační údaje:</b> '+escapeHtml(r.billingName||r.name)+' · '+escapeHtml(r.billingAddress||'Adresa dosud nevyplněna')+'</p>'+
@@ -215,6 +238,36 @@ async function refresh(){
     }
   }catch(e){byId('login').classList.remove('hidden');byId('admin').classList.add('hidden');feedback(e.message,true);}
 }
+const toggleManual=()=>byId('manualPanel').classList.toggle('hidden');
+byId('toggleManual').onclick=toggleManual;
+byId('cancelManual').onclick=()=>byId('manualPanel').classList.add('hidden');
+const calculateManualDeposit=()=>{
+  const price=Number(byId('mrPrice').value);
+  byId('mrDeposit').value=price>0?money(Math.ceil(price/2)):'';
+};
+byId('mrPrice').addEventListener('input',calculateManualDeposit);
+byId('manualForm').onsubmit=async e=>{
+  e.preventDefault();
+  const data={
+    name:byId('mrName').value.trim(),email:byId('mrEmail').value.trim(),
+    phone:byId('mrPhone').value.trim(),billingAddress:byId('mrAddress').value.trim(),
+    start:byId('mrStart').value,end:byId('mrEnd').value,
+    adults:Number(byId('mrAdults').value),children:Number(byId('mrChildren').value),
+    price:Number(byId('mrPrice').value),message:byId('mrMessage').value.trim()
+  };
+  if(data.adults+data.children>12){feedback('Maximální počet hostů je 12.',true);return;}
+  if(data.end<=data.start){feedback('Odjezd musí být po příjezdu.',true);return;}
+  const saveButton=byId('saveManual');saveButton.disabled=true;
+  try{
+    await post('manual-reservation',data);
+    byId('manualForm').reset();
+    byId('mrDeposit').value='';
+    byId('manualPanel').classList.add('hidden');
+    await refresh();
+    feedback('Nová rezervace byla uložena mezi poptávky. Nyní ji odsouhlas a vystav zálohovou fakturu.');
+  }catch(err){feedback(err.message,true);}
+  finally{saveButton.disabled=false;}
+};
 byId('requestCode').onclick=async()=>{
   try{const d=await post('request-code');feedback(d.message);}catch(e){feedback(e.message,true);}
 };

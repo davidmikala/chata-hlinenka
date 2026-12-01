@@ -1159,6 +1159,56 @@ $body = payload();
 // U verejnych poptavek pravidelne obnovit i zmeny z e-chalupy.
 if (in_array($action, ['inquiry','decision','block'], true)) { echalupy_refresh(); megaubytko_refresh(); }
 
+
+if ($action === 'manual-reservation') {
+    // Novy host zadany provozovatelem, bez verejneho pristupu a bez okamzite fakturace.
+    require_admin();
+    $start = (string)($body['start'] ?? '');
+    $end = (string)($body['end'] ?? '');
+    $nights = check_dates($start, $end);
+    if ($start < date('Y-m-d')) err('Prijezd nesmi byt v minulosti.');
+    $name = required_text($body['name'] ?? null, 100, 'jmeno hosta');
+    $email = required_text($body['email'] ?? null, 150, 'e-mail');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) err('Zkontrolujte e-mail hosta.');
+    $phone = required_text($body['phone'] ?? null, 40, 'telefon');
+    $adults = filter_var($body['adults'] ?? null, FILTER_VALIDATE_INT);
+    $children = filter_var($body['children'] ?? 0, FILTER_VALIDATE_INT);
+    if ($adults === false || $adults < 1 || $adults > 12
+        || $children === false || $children < 0 || $children > 11
+        || $adults + $children > 12) err('Pocet hostu musi byt 1 az 12, alespon jeden dospely.');
+    $price = filter_var($body['price'] ?? null, FILTER_VALIDATE_INT);
+    if ($price === false || $price < 1000 || $price > 1000000)
+        err('Zadejte sjednanou celkovou cenu pobytu v Kč (1 000 az 1 000 000).');
+    $address = trim((string)($body['billingAddress'] ?? ''));
+    if (mb_strlen($address, 'UTF-8') > 300) err('Fakturacni adresa je prilis dlouha.');
+    $message = trim((string)($body['message'] ?? ''));
+    if (mb_strlen($message, 'UTF-8') > 2000) err('Poznamka je prilis dlouha.');
+    echalupy_refresh(); megaubytko_refresh();
+    $created = data_store(function(array &$d, bool &$save) use (
+        $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message
+    ) {
+        if (overlaps($d['records'] ?? [], $start, $end)
+            || echalupy_conflict($d, $start, $end)
+            || megaubytko_conflict($d, $start, $end)) {
+            return ['error'=>'Termin je obsazeny v systemu DM nebo na propojenem portalu.'];
+        }
+        $r = [
+            'id'=>bin2hex(random_bytes(12)),
+            'start'=>$start, 'end'=>$end, 'name'=>$name,
+            'phone'=>$phone, 'email'=>$email, 'people'=>$adults+$children,
+            'adults'=>$adults, 'children'=>$children,
+            'address'=>$address, 'billingName'=>$name, 'billingAddress'=>$address,
+            'message'=>$message, 'price'=>$price,
+            'status'=>'pending', 'source'=>'Ruční zadání', 'createdAt'=>date(DATE_ATOM),
+        ];
+        $d['records'][] = $r;
+        $save = true;
+        return ['record'=>$r];
+    });
+    if (isset($created['error'])) err($created['error'], 409);
+    send_json(['ok'=>true,'id'=>$created['record']['id']]);
+}
+
 if ($action === 'inquiry') {
     $start = (string)($body['start'] ?? ''); $end = (string)($body['end'] ?? '');
     $nights = check_dates($start, $end);
@@ -1448,7 +1498,7 @@ if ($action === 'decision') {
                 if (!isset($r['price']) || !is_numeric($r['price']) || (int)$r['price'] < 1) {
                     return ['error'=>'U této poptávky nejprve nastavte písemně dohodnutou celkovou cenu pobytu.'];
                 }
-                if (empty($r['billingAddress'])) {
+                if (empty($r['billingAddress']) && ($r['source'] ?? '') !== 'Ruční zadání') {
                     return ['error'=>'Nejprve doplňte fakturační jméno a adresu odběratele.'];
                 }
                 if (invoice_record($d, $id, 'deposit') || invoice_record($d, $id, 'full')) {
