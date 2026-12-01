@@ -330,3 +330,20 @@ a.hero__announcement:focus-visible {
   .hero__announcement--new .hero__announcement-detail { font-size: clamp(13px, 3.4vw, 17px); }
   .hero__announcement--new .hero__announcement-sprig { width: 36px; height: 16px; margin-top: 0; }
 }
+
+/* Schválený zimní motiv Hliněnky: pravé kolečko místo Silvestra. */
+.hero__announcement--christmas {
+  padding: 0;
+  overflow: hidden;
+  background: #06341c;
+  border: 0;
+  outline: 5px solid rgba(15, 51, 30, .45);
+  rotate: 9deg;
+}
+.hero__announcement--christmas img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
