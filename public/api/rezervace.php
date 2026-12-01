@@ -228,7 +228,7 @@ function megaubytko_feed_url(string $input): ?string {
     $host = strtolower((string)($parts['host'] ?? ''));
     // Jen domena megaubytko.cz a jeji subdomeny, nikdy libovolna externa URL.
     if ($host !== 'www.megaubytko.cz' && $host !== 'megaubytko.cz') return null;
-    if (!preg_match('~^/ical-export/[0-9a-f-]+\\.ics$~i', (string)($parts['path'] ?? ''))) return null;
+    if (!preg_match('~^/ical-export/[0-9a-f-]+\.ics$~i', (string)($parts['path'] ?? ''))) return null;
     if (isset($parts['query'])) return null;
     return $url;
 }
@@ -1180,7 +1180,7 @@ if ($action === 'inquiry') {
     if (trim((string)($body['website'] ?? '')) !== '') send_json(['ok' => true]);
     $result = data_store(function(array &$d, bool &$save) use($start, $end, $name, $phone, $email, $people, $adults, $children, $address, $message, $nights) {
         if (overlaps($d['records'] ?? [], $start, $end) || (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end))) {
-            return ['error' => 'Zvolený termín je obsazený v kalendáři Chaty Hliněnka nebo e-chalupy.cz.'];
+            return ['error' => 'Zvolený termín je obsazený v kalendáři Chaty Hliněnka nebo na některém propojeném portálu.'];
         }
         $q = price_quote($d, $start, $end);
         if ($nights < $q['min']) return ['error' => 'Minimální délka pobytu v tomto období je '.$q['min'].' nocí.'];
