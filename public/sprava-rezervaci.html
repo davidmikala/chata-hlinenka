@@ -115,6 +115,17 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
     </div>
     <p class="notice" id="echalupyStatus">Kalendář e-chalupy.cz zatím není propojený.</p>
     <p class="muted">Obsazenost e-chalupy.cz se automaticky kontroluje maximálně jednou za 10 minut při používání kalendáře. Při výpadku portálu zůstává poslední úspěšný stav a upozornění v administraci. Vyžadované předběžné poptávky a čekání na zálohu se nepřenášejí. Import externího .ics níže je samostatná jednorázová funkce.</p>
+    <hr>
+    <h3>MegaUbytko.cz – obousměrná synchronizace iCal</h3>
+    <p class="muted">Export Hliněnky do MegaUbytka je již nastaven na portálu. Sem vlož soukromý odkaz exportu z MegaUbytka, aby se externí obsazenost zobrazovala i u nás. Odkaz se ukládá jen v soukromém úložišti na serveru, nikoli do GitHubu.</p>
+    <label>Soukromá adresa iCal exportu z MegaUbytka<input id="megaubytkoFeed" type="url" autocomplete="off" placeholder="https://www.megaubytko.cz/ical-export/… .ics"></label>
+    <div class="row" style="margin:12px 0">
+      <button type="button" id="saveMegaubytko">Uložit a načíst MegaUbytko</button>
+      <button type="button" class="secondary" id="syncMegaubytko">Načíst znovu nyní</button>
+      <button type="button" class="danger" id="disableMegaubytko">Vypnout synchronizaci MegaUbytka</button>
+    </div>
+    <p class="notice" id="megaubytkoStatus">MegaUbytko zatím není propojeno.</p>
+    <p class="muted">Automatická kontrola probíhá při používání rezervačního kalendáře, nejvýše jednou za 10 minut. MegaUbytko může mít vlastní delší intervaly aktualizace. Pro potvrzení synchronizace zkontroluj skutečné obsazené termíny v obou kalendářích.</p>
     <label>Exportní URL kalendáře<input id="icalUrl" readonly></label>
     <div class="row" style="margin-top:15px">
       <a class="btn" href="/api/rezervace.php?action=ical" download="hlinenka-obsazenost.ics">Stáhnout iCal</a>
@@ -153,6 +164,13 @@ async function refresh(){
         +'Poslední úspěšná aktualizace: '+(syncInfo.lastOk?new Date(syncInfo.lastOk*1000).toLocaleString('cs-CZ'):'zatím žádná')
         +' · Obsazené intervaly z e-chalupy.cz: '+(syncInfo.count||0)
       : 'Kalendář e-chalupy.cz zatím není propojený. Ulož odkaz exportu z e-chalupy.cz.';
+    const megaInfo=d.megaubytko||{};
+    byId('megaubytkoFeed').placeholder=megaInfo.configured?'Odkaz uložen; pro změnu vlož nový odkaz':'https://www.megaubytko.cz/ical-export/… .ics';
+    byId('megaubytkoStatus').textContent=megaInfo.configured
+      ? (megaInfo.error?'Pozor: '+megaInfo.error+' · ':'')
+        +'Poslední úspěšná aktualizace: '+(megaInfo.lastOk?new Date(megaInfo.lastOk*1000).toLocaleString('cs-CZ'):'zatím žádná')
+        +' · Obsazené intervaly MegaUbytka: '+(megaInfo.count||0)
+      : 'MegaUbytko zatím není propojené. Vlož exportní odkaz z MegaUbytka.';
     const records=d.records||[];
     byId('mailStatus').textContent='Příjemce upozornění: '+(d.notificationRecipient||'david@mikala.cz')
       +' · Způsob odeslání: '+(d.mailTransport==='smtp'?'Ověřené SMTP':'PHP mail (doručení nemusí být spolehlivé)')
@@ -294,6 +312,30 @@ byId('disableEchalupy').onclick=async()=>{
   try{
     const d=await post('echalupy-config',{url:''});
     feedback(d.message);byId('echalupyFeed').value='';await refresh();
+  }catch(e){feedback(e.message,true);}
+};
+byId('saveMegaubytko').onclick=async()=>{
+  const url=byId('megaubytkoFeed').value.trim();
+  if(!url){feedback('Vlož odkaz na iCal export z MegaUbytka.',true);return;}
+  try{
+    const d=await post('megaubytko-config',{url});
+    feedback(d.message,!!d.sync?.error);
+    byId('megaubytkoFeed').value='';
+    await refresh();
+  }catch(e){feedback(e.message,true);}
+};
+byId('syncMegaubytko').onclick=async()=>{
+  try{
+    const d=await post('megaubytko-sync',{});
+    feedback(d.sync?.enabled?(d.sync.error||'MegaUbytko načteno. Obsazených intervalů: '+d.sync.count):'Nejprve vlož exportní odkaz MegaUbytka.',!!d.sync?.error);
+    await refresh();
+  }catch(e){feedback(e.message,true);}
+};
+byId('disableMegaubytko').onclick=async()=>{
+  if(!confirm('Opravdu vypnout synchronizaci MegaUbytka? Externí obsazenost se přestane zobrazovat v kalendáři Hliněnky.'))return;
+  try{
+    const d=await post('megaubytko-config',{url:''});
+    feedback(d.message);byId('megaubytkoFeed').value='';await refresh();
   }catch(e){feedback(e.message,true);}
 };
 get('session').then(d=>{if(d.admin)refresh();}).catch(e=>feedback('Nelze ověřit přihlášení: '+e.message,true));
