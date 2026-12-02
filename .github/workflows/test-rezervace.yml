@@ -131,6 +131,10 @@ jobs:
         shell: bash
         run: bash scripts/test-sent-mail-log.sh
 
+      - name: Otestovat iCal export MegaUbytka a zabranit smyckam
+        shell: bash
+        run: bash scripts/test-ical-portal-export.sh
+
       - name: Otestovat fakturacni cyklus a lokalni QR platbu
         shell: bash
         run: bash scripts/test-invoices.sh
