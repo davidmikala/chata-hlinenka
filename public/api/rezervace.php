@@ -1271,33 +1271,43 @@ if (in_array($action, ['inquiry','decision','block'], true)) { echalupy_refresh(
 
 if ($action === 'external-booking-complete') {
     require_admin();
-    $id = required_text($body['id'] ?? null, 80, 'ID');
-    $name = required_text($body['name'] ?? null, 100, 'jméno hosta');
-    $email = required_text($body['email'] ?? null, 150, 'e-mail');
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) err('Zkontrolujte e-mail hosta.');
-    $phone = required_text($body['phone'] ?? null, 40, 'telefon');
-    $adults = filter_var($body['adults'] ?? null, FILTER_VALIDATE_INT);
-    $children = filter_var($body['children'] ?? null, FILTER_VALIDATE_INT);
-    if ($adults === false || $adults < 1 || $children === false || $children < 0
-        || $adults + $children > 12) err('Počet hostů musí být 1 až 12, včetně dospělého.');
-    $price = filter_var($body['price'] ?? null, FILTER_VALIDATE_INT);
-    if ($price === false || $price < 1000 || $price > 1000000) err('Zkontrolujte sjednanou cenu.');
-    $address = trim((string)($body['billingAddress'] ?? ''));
-    if (mb_strlen($address) > 300) err('Fakturační adresa je příliš dlouhá.');
-    $result = data_store(function(array &$d, bool &$save) use ($id,$name,$email,$phone,$adults,$children,$price,$address): bool {
-        foreach ($d['records'] as &$r) {
-            if (($r['id'] ?? '') !== $id || ($r['status'] ?? '') !== 'external_incomplete') continue;
+    $id=required_text($body['id'] ?? null,80,'ID');
+    $name=trim((string)($body['name'] ?? ''));
+    $email=trim((string)($body['email'] ?? ''));
+    $phone=trim((string)($body['phone'] ?? ''));
+    $adultsRaw=trim((string)($body['adults'] ?? ''));
+    $childrenRaw=trim((string)($body['children'] ?? ''));
+    $priceRaw=trim((string)($body['price'] ?? ''));
+    $address=trim((string)($body['billingAddress'] ?? ''));
+    if(mb_strlen($name,'UTF-8')>100 || mb_strlen($email,'UTF-8')>150 || mb_strlen($phone,'UTF-8')>40 || mb_strlen($address,'UTF-8')>300)
+        err('Některé zadané údaje jsou příliš dlouhé.');
+    if($email!=='' && !filter_var($email,FILTER_VALIDATE_EMAIL)) err('Neplatný e-mail. Údaj opravte, nebo ponechte prázdný.');
+    if($adultsRaw!=='' && (!ctype_digit($adultsRaw) || (int)$adultsRaw>12)) err('Počet dospělých musí být 0 až 12.');
+    if($childrenRaw!=='' && (!ctype_digit($childrenRaw) || (int)$childrenRaw>11)) err('Počet dětí musí být 0 až 11.');
+    if($priceRaw!=='' && (!ctype_digit($priceRaw) || (int)$priceRaw<1000 || (int)$priceRaw>1000000))
+        err('Celková cena musí být 1 000 až 1 000 000 Kč, nebo prázdná.');
+    $adults=$adultsRaw===''?null:(int)$adultsRaw;
+    $children=$childrenRaw===''?null:(int)$childrenRaw;
+    if($adults!==null && $children!==null && $adults+$children>12) err('Počet hostů nesmí překročit 12.');
+    $price=$priceRaw===''?null:(int)$priceRaw;
+    $complete=$name!=='' && $email!=='' && $phone!=='' && $adults!==null && $adults>=1
+        && $children!==null && $price!==null && $address!=='';
+    $result=data_store(function(array &$d,bool &$save) use ($id,$name,$email,$phone,$adults,$children,$price,$address,$complete):bool {
+        foreach($d['records'] as &$r) {
+            if(($r['id']??'')!==$id || ($r['status']??'')!=='external_incomplete') continue;
             $r['name']=$name; $r['billingName']=$name; $r['email']=$email; $r['phone']=$phone;
-            $r['adults']=$adults; $r['children']=$children; $r['people']=$adults+$children;
+            $r['adults']=$adults; $r['children']=$children;
+            $r['people']=$adults!==null && $children!==null?$adults+$children:null;
             $r['price']=$price; $r['billingAddress']=$address;
-            $r['status']='pending';
-            $save=true;
-            return true;
+            if($complete) $r['status']='pending';
+            $r['updatedAt']=date(DATE_ATOM); $save=true; return true;
         }
         return false;
     });
-    if (!$result) err('Externí rezervace k doplnění nebyla nalezena.',404);
-    send_json(['ok'=>true]);
+    if(!$result) err('Rezervace k doplnění nebyla nalezena; obnovte seznam.',404);
+    send_json(['ok'=>true,'complete'=>$complete,'message'=>$complete
+        ?'Údaje uloženy a rezervace připravena k vystavení faktury. Nic nebylo odesláno.'
+        :'Zadané údaje byly uloženy. Některé povinné údaje stále chybí, lze je doplnit později.']);
 }
 
 if ($action === 'manual-reservation') {
