@@ -1255,16 +1255,47 @@ if ($method === 'GET') {
         send_json(['ok' => true] + $view);
     }
     if ($action === 'ical') {
-        $rows = data_store(fn(array &$d, bool &$save) => array_values(array_filter($d['records'] ?? [],
-            fn($r) => ($r['status'] ?? '') === 'approved' && ($r['source'] ?? '') !== 'iCal')));
+        // Portaly si tento export stahuji bez prihlaseni. Vratit jen obsazenost.
+        // Pred kazdym nactenim zkusit cerstvy import MegaUbytka (max. 1x za 10 min).
+        // Rezervace z e-chalupy neposilat zpet, abychom netvorili smycku.
+        megaubytko_refresh();
+        $rows = data_store(static function(array &$d, bool &$save): array {
+            $events = [];
+            // Vlastni potvrzene rezervace a rucni blokace DM.
+            foreach ($d['records'] ?? [] as $r) {
+                if (($r['status'] ?? '') !== 'approved'
+                    || ($r['source'] ?? '') === 'iCal'
+                    || ($r['externalCalendar'] ?? '') === 'echalupy'
+                    || ($r['source'] ?? '') === 'e-chalupy.cz') continue;
+                $a = (string)($r['start'] ?? '');
+                $b = (string)($r['end'] ?? '');
+                if (!valid_day($a) || !valid_day($b) || $a >= $b) continue;
+                $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b];
+            }
+            // Potvrzene obsazene terminy MegaUbytka se exportuji ihned,
+            // nezavisle na fakture, uplnosti kontaktu a stavu 'pending'.
+            // Pouzivame aktualni feed, ne historicky zaznam: storno z portalu
+            // po uspesne aktualizaci zmizi take z naseho exportu.
+            if (!empty($d['megaubytkoUrl']) && !empty($d['megaubytkoLastOk'])) {
+                foreach ($d['megaubytkoOccupied'] ?? [] as $r) {
+                    $a = (string)($r['start'] ?? '');
+                    $b = (string)($r['end'] ?? '');
+                    if (!valid_day($a) || !valid_day($b) || $a >= $b) continue;
+                    $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b];
+                }
+            }
+            ksort($events);
+            return array_values($events);
+        });
         header('Content-Type: text/calendar; charset=utf-8');
         header('Content-Disposition: inline; filename="hlinenka-obsazenost.ics"');
-        echo "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Chata Hlinenka//Rezervace//CS\r\nCALSCALE:GREGORIAN\r\n";
+        echo "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Chata Hlinenka//Rezervace//CS\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n";
         foreach ($rows as $r) {
-            echo "BEGIN:VEVENT\r\nUID:".preg_replace('/[^a-zA-Z0-9-]/', '', (string)$r['id'])."@chatahlinenka.cz\r\n";
+            $uid = 'obsazeno-'.str_replace('-', '', $r['start']).'-'.str_replace('-', '', $r['end']).'@chatahlinenka.cz';
+            echo "BEGIN:VEVENT\r\nUID:".$uid."\r\n";
             echo "DTSTAMP:".gmdate('Ymd\THis\Z')."\r\n";
             echo "DTSTART;VALUE=DATE:".str_replace('-', '', $r['start'])."\r\nDTEND;VALUE=DATE:".str_replace('-', '', $r['end'])."\r\n";
-            echo "SUMMARY:Obsazeno\r\nEND:VEVENT\r\n";
+            echo "SUMMARY:Obsazeno\r\nSTATUS:CONFIRMED\r\nTRANSP:OPAQUE\r\nEND:VEVENT\r\n";
         }
         echo "END:VCALENDAR\r\n"; exit;
     }
