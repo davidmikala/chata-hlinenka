@@ -204,15 +204,16 @@ async function refresh(){
     const safeText=v=>escapeHtml(String(v??''));
     const externalHtml=imported.map(r=>{
       const portalName=r.portal==='megaubytko'?'MegaUbytko':'e-chalupy.cz';
+      const linked=(d.records||[]).some(x=>x.start===r.start&&x.end===r.end&&x.externalCalendar&&x.status!=='rejected');
       const fields=[['Souhrn',r.summary],['Jméno hosta',r.guestName],['E-mail',r.guestEmail],['Telefon',r.guestPhone],['Osob',r.guestCount],['Cena',r.price],['Poznámka portálu',r.description]]
         .filter(([,v])=>v).map(([k,v])=>'<p><strong>'+safeText(k)+':</strong> '+safeText(v)+'</p>').join('');
       return '<div class="record"><strong>'+safeText(portalName)+'</strong> · '+safeText(r.start)+' – '+safeText(r.end)
         +(fields||'<p class="muted">Portál nepředal údaje hosta ani cenu.</p>')
-        +'<p><button class="secondary" type="button" data-import-portal="'+safeText(r.portal)
+        +(linked?'<p class="muted"><strong>Již převzato do DM</strong></p>':'<p><button class="secondary" type="button" data-import-portal="'+safeText(r.portal)
         +'" data-start="'+safeText(r.start)+'" data-end="'+safeText(r.end)
         +'" data-name="'+safeText(r.guestName||'')+'" data-email="'+safeText(r.guestEmail||'')
         +'" data-phone="'+safeText(r.guestPhone||'')+'" data-price="'+safeText(r.price||'')
-        +'">Převzít do DM pro fakturaci</button></p></div>';
+        +'">Převzít do DM pro fakturaci</button></p>')+'</div>';
     }).join('');
     byId('externalBookings').innerHTML=externalHtml||'<p>Žádné importované termíny, případně nejsou nastavené exporty iCal.</p>';
     const records=d.records||[];
