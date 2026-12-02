@@ -62,7 +62,7 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
   <div class="kpis" id="kpis"></div>
   <section class="panel hidden" id="manualPanel">
     <h2>Nová rezervace – ruční zadání</h2>
-    <p class="muted">Záznam se uloží jako nová poptávka. Zálohová faktura se vystaví až po kliknutí na „Odsouhlasit – záloha 50 %“ u daného hosta. Vystavení faktury ji zároveň odešle e-mailem. Termín se v obsazenosti zablokuje po potvrzení přijetí platby.</p>
+    <p class="muted">Záznam se uloží jako nová poptávka. Zálohová faktura se vystaví až po kliknutí na „Vystavit zálohovou fakturu 50 %“ u daného hosta. Odeslání faktury proběhne výhradně po stisknutí samostatného tlačítka „Odeslat doklad e-mailem“. Termín se v obsazenosti zablokuje po potvrzení přijetí platby.</p>
     <form id="manualForm">
       <div class="grid2">
         <label>Jméno a příjmení hosta<input id="mrName" maxlength="100" required autocomplete="off"></label>
@@ -241,7 +241,7 @@ async function refresh(){
       const invoices=ownDocs.length?'<div class="invoice-list"><strong>Doklady k pobytu</strong>'+ownDocs.map(doc=>
         '<div class="row"><a target="_blank" rel="noopener noreferrer" href="/api/rezervace.php?action=invoice-view&amp;token='+escapeHtml(doc.token)+'">'+escapeHtml(doc.number)+'</a>'+
         '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+'</span>'+
-        '<button class="secondary" data-act="resend-invoice" data-id="'+escapeHtml(doc.id)+'">Znovu poslat</button></div>').join('')+'</div>':'';
+        '<button class="secondary" data-act="resend-invoice" data-id="'+escapeHtml(doc.id)+'">Odeslat doklad e-mailem</button></div>').join('')+'</div>':'';
       return '<div class="record"><div class="top"><strong>'+escapeHtml(r.name)+'</strong><span class="status '+escapeHtml(r.status)+'">'+escapeHtml(status)+'</span></div>'+
        '<p><b>Vytvořeno:</b> '+escapeHtml(createdAt(r.createdAt))+'</p>'+ 
        '<p>'+pretty(r.start)+' – '+pretty(r.end)+' · '+escapeHtml(r.people??'')+' osob · '+escapeHtml(r.source??'')+'</p>'+
@@ -249,7 +249,7 @@ async function refresh(){
        '<p><b>Fakturační údaje:</b> '+escapeHtml(r.billingName||r.name)+' · '+escapeHtml(r.billingAddress||'Adresa dosud nevyplněna')+'</p>'+
        (r.source==='Web'?'<p><b>Upozornění e-mailem: '+(r.emailNoticeStatus==='accepted'?'Předáno poštovní službě (doručení neověřeno)':r.emailNoticeStatus==='failed'?'Odeslání selhalo':'Bez potvrzeného odeslání')+'</b></p>':'')+
        invoices+
-       '<div class="row">'+(r.status==='external_incomplete'?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Odsouhlasit – faktura 100 %':'Odsouhlasit – záloha 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
+       '<div class="row">'+(r.status==='external_incomplete'?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Vystavit fakturu 100 %':'Odsouhlasit – záloha 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
        (r.status==='pending'?'<button class="secondary" data-act="invoice-customer" data-id="'+escapeHtml(r.id)+'">Fakturační údaje hosta</button><button class="secondary" data-act="set-agreed-price" data-id="'+escapeHtml(r.id)+'">Upravit sjednanou cenu</button>':'')+
        (r.status==='approved'&&r.invoiceBalanceId&&!r.balancePaidAt?'<button data-act="record-balance" data-id="'+escapeHtml(r.id)+'">Doplatek přijat – vystavit vyúčtování</button>':'')+
        (r.source==='Web'?'<button class="secondary" data-act="retry" data-id="'+escapeHtml(r.id)+'">Znovu poslat upozornění</button>':'')+
@@ -363,23 +363,22 @@ byId('records').onclick=async(e)=>{
   if(act==='delete'&&!confirm('Opravdu odstranit tento záznam? Rezervace s fakturami nelze mazat.'))return;
   if(act==='rejected'&&!confirm('Opravdu zrušit/zamítnout termín? Pokud už vznikly doklady, zůstanou v evidenci.'))return;
   if(act==='retry'&&!confirm('Znovu odeslat upozornění na david@mikala.cz?'))return;
-  if(act==='resend-invoice'&&!confirm('Odeslat doklad znovu? U zálohy a faktury 100 % se přikládá PDF.'))return;
-  if(act==='awaiting_deposit'&&!confirm(button.dataset.full==='1'?'Odsouhlasili jste zákazníkovi cenu pobytu? Protože do příjezdu zbývá nejvýše 5 dnů, vystaví se faktura na 100 % ceny se splatností ihned, odeslaná v PDF příloze. Termín zatím NEBUDE blokován.':'Odsouhlasili jste cenu pobytu? Vystaví se zálohová faktura na 50 % se splatností 5 dnů, odeslaná v PDF příloze. Termín zatím NEBUDE blokován.'))return;
-  if(act==='approved'&&!confirm(button.dataset.full==='1'?'Je CELÁ cena pobytu skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený, další doplatek se nevystaví.':'Je 50% záloha skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený, odešle se potvrzení a podklady k doplatku.'))return;
-  if(act==='record-balance'&&!confirm('Je zbývajících 50 % ceny skutečně připsáno na účet? Vystaví se vyúčtovací faktura a odešle zákazníkovi.'))return;
+  if(act==='resend-invoice'&&!confirm('Opravdu nyní odeslat vybraný doklad hostovi e-mailem? Před odesláním zkontrolujte, zda záloha již nebyla uhrazena.'))return;
+  if(act==='awaiting_deposit'&&!confirm(button.dataset.full==='1'?'Vystavit fakturu na 100 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.':'Vystavit zálohovou fakturu na 50 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.'))return;
+  if(act==='approved'&&!confirm(button.dataset.full==='1'?'Je CELÁ cena pobytu skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený. E-mail nebude odeslán.':'Je 50% záloha skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený a uloží se doklad k doplatku. E-mail nebude odeslán.'))return;
+  if(act==='record-balance'&&!confirm('Je zbývajících 50 % ceny skutečně připsáno na účet? Vystaví se vyúčtovací faktura, ale bez automatického odeslání.'))return;
   try{
     if(act==='retry'){
       const d=await post('retry-inquiry-notice',{id});
       feedback(d.notified===false?'Poštovní služba upozornění nepřijala. Ověřte SMTP a záznam poptávky.':'Upozornění předáno poštovní službě, doručení není potvrzené.',d.notified===false);
     }else if(act==='resend-invoice'){
       const d=await post('resend-invoice',{id});
-      feedback(d.notified?'Doklad byl znovu odeslán (u zálohy a faktury 100 % s PDF přílohou).':'E-mail se nepodařilo odeslat; ověřte SMTP nebo PDF knihovnu.',!d.notified);
+      feedback(d.notified?'Doklad byl odeslán na e-mail hosta (předáno poštovní službě).':'E-mail se nepodařilo odeslat; ověřte SMTP nebo PDF knihovnu.',!d.notified);
     }else{
       const d=await post(act==='delete'?'delete':act==='record-balance'?'record-balance':'decision',
         act==='delete'||act==='record-balance'?{id}:{id,status:act});
-      if(d.notified===false)feedback('Změna a doklady jsou uložené, ale e-mail zákazníkovi se nepodařilo odeslat. Otevřete doklad a odešlete jej ručně.',true);
-      else if(act==='awaiting_deposit')feedback(d.message||'Zálohová faktura vystavena. Veřejný kalendář zůstává volný.');
-      else feedback(act==='approved'?(d.fullPayment?'Celá platba přijata, rezervace potvrzena; další doplatek se nevystavuje.':'Rezervace potvrzena a termín obsazený. Podklady k doplatku byly vytvořeny.'):act==='record-balance'?'Doplatek zaevidován a vyúčtovací faktura vystavena.':'Změna uložena.');
+      if(act==='awaiting_deposit')feedback(d.message||'Faktura vystavena a uložena, bez odeslání e-mailu.');
+      else feedback(act==='approved'?(d.fullPayment?'Celá platba přijata, rezervace potvrzena. E-mail nebyl odeslán.':'Rezervace potvrzena a termín obsazený. Doklad k doplatku uložen, e-mail neodeslán.'):act==='record-balance'?'Doplatek zaevidován a vyúčtování uloženo. E-mail neodeslán.':'Změna uložena.');
     }
     await refresh();
   }catch(err){feedback(err.message,true);}
