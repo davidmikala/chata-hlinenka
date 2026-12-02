@@ -76,6 +76,8 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
         <label>Celková sjednaná cena pobytu (Kč)<input id="mrPrice" type="number" min="1000" max="1000000" step="1" required></label>
         <label>Předpokládaná záloha (50 %)<input id="mrDeposit" readonly placeholder="Vypočítá se automaticky"></label>
       </div>
+      <label><input id="mrTakeFromMega" type="checkbox"> Převzít rezervaci z MegaUbytka (termín je tam již obsazen)</label>
+      <p class="muted">Tuto volbu použij pouze pro již potvrzenou rezervaci v MegaUbytku. Převzetí vyžaduje přesnou shodu termínu v aktuálním iCal a neodstraňuje existující ruční blokaci DM. Případnou vlastní ruční blokaci nejprve smaž. Údaje hosta i cenu vyplň podle potvrzené rezervace.</p>
       <label>Poznámka k rezervaci<textarea id="mrMessage" rows="2" maxlength="2000"></textarea></label>
       <p class="muted">Pozor: při příjezdu do 5 dnů systém podle stávajících pravidel vystaví platbu 100 % namísto zálohy.</p>
       <div class="row" style="margin-top:14px"><button type="submit" id="saveManual">Uložit novou rezervaci</button><button type="button" class="secondary" id="cancelManual">Zavřít</button></div>
@@ -253,7 +255,8 @@ byId('manualForm').onsubmit=async e=>{
     phone:byId('mrPhone').value.trim(),billingAddress:byId('mrAddress').value.trim(),
     start:byId('mrStart').value,end:byId('mrEnd').value,
     adults:Number(byId('mrAdults').value),children:Number(byId('mrChildren').value),
-    price:Number(byId('mrPrice').value),message:byId('mrMessage').value.trim()
+    price:Number(byId('mrPrice').value),message:byId('mrMessage').value.trim(),
+    takeFromMega:byId('mrTakeFromMega').checked
   };
   if(data.adults+data.children>12){feedback('Maximální počet hostů je 12.',true);return;}
   if(data.end<=data.start){feedback('Odjezd musí být po příjezdu.',true);return;}
@@ -264,7 +267,7 @@ byId('manualForm').onsubmit=async e=>{
     byId('mrDeposit').value='';
     byId('manualPanel').classList.add('hidden');
     await refresh();
-    feedback('Nová rezervace byla uložena mezi poptávky. Nyní ji odsouhlas a vystav zálohovou fakturu.');
+    feedback(data.takeFromMega?'Rezervace z MegaUbytka je převzata do DM. Před vystavením faktury ověř, zda záloha už nebyla fakturovaná; vystavení automaticky odesílá nový doklad e-mailem.':'Nová rezervace byla uložena mezi poptávky. Nyní ji odsouhlas a vystav zálohovou fakturu.');
   }catch(err){feedback(err.message,true);}
   finally{saveButton.disabled=false;}
 };
