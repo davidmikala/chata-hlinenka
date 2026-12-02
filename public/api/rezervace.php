@@ -177,6 +177,62 @@ function echalupy_parse_ical(string $raw): ?array {
     }
     return array_values($events);
 }
+
+function sync_external_booking_records(array &$d, bool &$save, string $portal, array $events): void {
+    $source = $portal === 'megaubytko' ? 'MegaUbytko' : 'e-chalupy.cz';
+    $d['records'] ??= [];
+    foreach ($events as $event) {
+        $start = (string)($event['start'] ?? '');
+        $end = (string)($event['end'] ?? '');
+        if (!valid_day($start) || !valid_day($end) || $start >= $end || $end < date('Y-m-d')) continue;
+        // Stejný termín může do několika portálů přijít z našeho vlastního exportu.
+        // Vlastní rezervace a již převzaté rezervace z jiného portálu znovu nevytvářet.
+        $existing = null;
+        foreach ($d['records'] as $idx => $record) {
+            if (($record['status'] ?? '') === 'rejected') continue;
+            if (($record['start'] ?? '') !== $start || ($record['end'] ?? '') !== $end) continue;
+            if (($record['source'] ?? '') === 'Ruční blokace') continue;
+            $existing = $idx;
+            break;
+        }
+        if ($existing !== null) {
+            // Doplňovat jen dosud prázdná explicitní pole, nerušit ruční změny.
+            $r =& $d['records'][$existing];
+            if (($r['status'] ?? '') === 'external_incomplete' && ($r['externalCalendar'] ?? '') === $portal) {
+                foreach (['guestName'=>'name', 'guestEmail'=>'email', 'guestPhone'=>'phone'] as $src => $dest) {
+                    if (empty($r[$dest]) && !empty($event[$src])) {
+                        $r[$dest] = mb_substr((string)$event[$src], 0, $dest === 'email' ? 150 : 100);
+                        $save = true;
+                    }
+                }
+                if (empty($r['externalSummary']) && !empty($event['summary'])) {
+                    $r['externalSummary'] = (string)$event['summary']; $save = true;
+                }
+            }
+            unset($r);
+            continue;
+        }
+        $r = [
+            'id' => bin2hex(random_bytes(12)),
+            'start' => $start, 'end' => $end,
+            'name' => (string)($event['guestName'] ?? ''),
+            'email' => (string)($event['guestEmail'] ?? ''),
+            'phone' => (string)($event['guestPhone'] ?? ''),
+            'status' => 'external_incomplete',
+            'source' => $source,
+            'externalCalendar' => $portal,
+            'externalUID' => (string)($event['uid'] ?? ''),
+            'externalSummary' => (string)($event['summary'] ?? ''),
+            'createdAt' => date(DATE_ATOM),
+        ];
+        if (isset($event['guestCount'])) $r['people'] = (int)$event['guestCount'];
+        if (isset($event['price'])) $r['price'] = (int)$event['price'];
+        if (!empty($event['description'])) $r['message'] = (string)$event['description'];
+        $d['records'][] = $r;
+        $save = true;
+    }
+}
+
 function echalupy_refresh(bool $force = false): array {
     $settings = data_store(static function(array &$d, bool &$save): array {
         return [
@@ -212,6 +268,7 @@ function echalupy_refresh(bool $force = false): array {
         $result = data_store(static function(array &$d, bool &$save) use ($url, $events): array {
             if (($d['echalupyUrl'] ?? '') !== $url) return ['enabled'=>false, 'count'=>0];
             $d['echalupyOccupied'] = $events;
+            sync_external_booking_records($d, $save, 'echalupy', $events);
             $d['echalupyLastOk'] = time();
             $d['echalupyError'] = '';
             $save = true;
@@ -312,6 +369,7 @@ function megaubytko_refresh(bool $force = false): array {
         $result = data_store(static function(array &$d, bool &$save) use ($url, $events): array {
             if (($d['megaubytkoUrl'] ?? '') !== $url) return ['enabled'=>false, 'count'=>0];
             $d['megaubytkoOccupied'] = $events;
+            sync_external_booking_records($d, $save, 'megaubytko', $events);
             $d['megaubytkoLastOk'] = time();
             $d['megaubytkoError'] = '';
             $save = true;
@@ -1209,6 +1267,38 @@ $body = payload();
 // U verejnych poptavek pravidelne obnovit i zmeny z e-chalupy.
 if (in_array($action, ['inquiry','decision','block'], true)) { echalupy_refresh(); megaubytko_refresh(); }
 
+
+
+if ($action === 'external-booking-complete') {
+    require_admin();
+    $id = required_text($body['id'] ?? null, 80, 'ID');
+    $name = required_text($body['name'] ?? null, 100, 'jméno hosta');
+    $email = required_text($body['email'] ?? null, 150, 'e-mail');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) err('Zkontrolujte e-mail hosta.');
+    $phone = required_text($body['phone'] ?? null, 40, 'telefon');
+    $adults = filter_var($body['adults'] ?? null, FILTER_VALIDATE_INT);
+    $children = filter_var($body['children'] ?? null, FILTER_VALIDATE_INT);
+    if ($adults === false || $adults < 1 || $children === false || $children < 0
+        || $adults + $children > 12) err('Počet hostů musí být 1 až 12, včetně dospělého.');
+    $price = filter_var($body['price'] ?? null, FILTER_VALIDATE_INT);
+    if ($price === false || $price < 1000 || $price > 1000000) err('Zkontrolujte sjednanou cenu.');
+    $address = trim((string)($body['billingAddress'] ?? ''));
+    if (mb_strlen($address) > 300) err('Fakturační adresa je příliš dlouhá.');
+    $result = data_store(function(array &$d, bool &$save) use ($id,$name,$email,$phone,$adults,$children,$price,$address): bool {
+        foreach ($d['records'] as &$r) {
+            if (($r['id'] ?? '') !== $id || ($r['status'] ?? '') !== 'external_incomplete') continue;
+            $r['name']=$name; $r['billingName']=$name; $r['email']=$email; $r['phone']=$phone;
+            $r['adults']=$adults; $r['children']=$children; $r['people']=$adults+$children;
+            $r['price']=$price; $r['billingAddress']=$address;
+            $r['status']='pending';
+            $save=true;
+            return true;
+        }
+        return false;
+    });
+    if (!$result) err('Externí rezervace k doplnění nebyla nalezena.',404);
+    send_json(['ok'=>true]);
+}
 
 if ($action === 'manual-reservation') {
     // Novy host zadany provozovatelem, bez verejneho pristupu a bez okamzite fakturace.
