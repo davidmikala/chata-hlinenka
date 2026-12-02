@@ -511,6 +511,27 @@ function smtp_settings(): ?array {
 }
 function mail_transport_name(): string { return smtp_settings() ? 'smtp' : 'php-mail'; }
 
+
+function log_outgoing_mail(string $to, string $subject, string $plain, bool $accepted, string $attachment = ''): void {
+    try {
+        $subjectLower = mb_strtolower($subject,'UTF-8');
+        $authentication = str_contains($subjectLower,'přihlaš') || str_contains($subjectLower,'prihlas') || str_contains($subjectLower,'ověřovací kód');
+        data_store(static function(array &$d,bool &$save) use ($to,$subject,$plain,$accepted,$attachment,$authentication): void {
+            $d['sentEmails'] ??= [];
+            $d['sentEmails'][] = [
+                'id'=>bin2hex(random_bytes(12)),
+                'createdAt'=>date(DATE_ATOM),
+                'to'=>$to, 'cc'=>strcasecmp($to,OWNER_MAIL)===0?'':OWNER_MAIL,
+                'subject'=>mb_substr($subject,0,250,'UTF-8'),
+                'body'=>$authentication?'[Obsah ověřovacího e-mailu se neukládá.]':mb_substr($plain,0,12000,'UTF-8'),
+                'attachment'=>$attachment, 'accepted'=>$accepted,
+                'transport'=>mail_transport_name(),
+            ];
+            $save=true;
+        });
+    } catch (Throwable $e) { error_log('Hlinenka: nepodařilo se uložit přehled odeslaných e-mailů'); }
+}
+
 function smtp_send_text(array $cfg, string $to, string $subject, string $body, ?string $replyTo, ?string $mimeContentType = null): bool {
     $connection = null;
     try {
@@ -554,6 +575,7 @@ function smtp_send_text(array $cfg, string $to, string $subject, string $body, ?
         $cmd(base64_encode($cfg['password']), ['235']);
         $cmd('MAIL FROM:<'.$cfg['from'].'>', ['250']);
         $cmd('RCPT TO:<'.$to.'>', ['250', '251']);
+        if (strcasecmp($to, OWNER_MAIL) !== 0) $cmd('RCPT TO:<'.OWNER_MAIL.'>', ['250','251']);
         $cmd('DATA', ['354']);
         $subjectEncoded = '=?UTF-8?B?'.base64_encode($subject).'?=';
         $headers = [
@@ -564,6 +586,7 @@ function smtp_send_text(array $cfg, string $to, string $subject, string $body, ?
             'MIME-Version: 1.0',
             'Content-Type: '.($mimeContentType ?? 'text/plain; charset=UTF-8'),
         ];
+        if (strcasecmp($to, OWNER_MAIL) !== 0) $headers[] = 'Cc: <'.OWNER_MAIL.'>';
         if ($mimeContentType === null) {
             $headers[] = 'Content-Transfer-Encoding: 8bit';
         }
@@ -605,7 +628,9 @@ function send_mail_text(string $to, string $subject, string $message, ?string $r
     $smtp = smtp_settings();
     if ($smtp !== null) {
         // Pri selhani SMTP nespoustet automaticky php mail(), aby nevznikaly duplicity.
-        return smtp_send_text($smtp, $to, $subject, $message, $replyTo);
+        $accepted = smtp_send_text($smtp, $to, $subject, $message, $replyTo);
+        log_outgoing_mail($to, $subject, $message, $accepted);
+        return $accepted;
     }
     $headers = [
         'From: Chata Hlinenka <'.SENDER_MAIL.'>',
@@ -613,8 +638,10 @@ function send_mail_text(string $to, string $subject, string $message, ?string $r
         'Content-Type: text/plain; charset=UTF-8'
     ];
     if ($replyTo) $headers[] = 'Reply-To: <'.$replyTo.'>';
+    if (strcasecmp($to, OWNER_MAIL) !== 0) $headers[] = 'Cc: <'.OWNER_MAIL.'>';
     $accepted = @mail($to, '=?UTF-8?B?'.base64_encode($subject).'?=', $message, implode("\r\n", $headers));
     if (!$accepted) error_log('Hlinenka: PHP mail() neprevzal zpravu');
+    log_outgoing_mail($to, $subject, $message, $accepted);
     return $accepted;
 }
 /**
@@ -628,7 +655,7 @@ function send_mail_pdf_attachment(
 ): bool {
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)
         || ($replyTo !== null && !filter_var($replyTo, FILTER_VALIDATE_EMAIL))
-        || !preg_match('/^[A-Z][0-9]{4}-[0-9]{4}\.pdf$/D', $fileName)
+        || !preg_match('/^(?:[A-Z][0-9]{4}-[0-9]{4}|[0-9]{7})\\.pdf$/D', $fileName)
         || !str_starts_with($pdfBytes, '%PDF-')) return false;
     $boundary = 'hlinenka_pdf_'.bin2hex(random_bytes(12));
     $body = '--'.$boundary."\r\n"
@@ -644,7 +671,9 @@ function send_mail_pdf_attachment(
     $mime = 'multipart/mixed; boundary="'.$boundary.'"';
     $smtp = smtp_settings();
     if ($smtp !== null) {
-        return smtp_send_text($smtp, $to, $subject, $body, $replyTo, $mime);
+        $accepted = smtp_send_text($smtp, $to, $subject, $body, $replyTo, $mime);
+        log_outgoing_mail($to, $subject, $plain, $accepted, $fileName);
+        return $accepted;
     }
     $headers = [
         'From: Chata Hlinenka <'.SENDER_MAIL.'>',
@@ -652,8 +681,10 @@ function send_mail_pdf_attachment(
         'Content-Type: '.$mime,
     ];
     if ($replyTo) $headers[] = 'Reply-To: <'.$replyTo.'>';
+    if (strcasecmp($to, OWNER_MAIL) !== 0) $headers[] = 'Cc: <'.OWNER_MAIL.'>';
     $accepted = @mail($to, '=?UTF-8?B?'.base64_encode($subject).'?=', $body, implode("\r\n", $headers));
     if (!$accepted) error_log('Hlinenka: odeslani PDF prilohy selhalo');
+    log_outgoing_mail($to, $subject, $plain, $accepted, $fileName);
     return $accepted;
 }
 
@@ -724,7 +755,9 @@ function send_mail_html_inline(
     $smtp = smtp_settings();
     if ($smtp !== null) {
         // Jeden pokus pres SMTP. Po chybe neodesilat duplicitne jinou cestou.
-        return smtp_send_text($smtp, $to, $subject, $body, $replyTo, $mimeContentType);
+        $accepted = smtp_send_text($smtp, $to, $subject, $body, $replyTo, $mimeContentType);
+        log_outgoing_mail($to, $subject, $plain, $accepted);
+        return $accepted;
     }
     $headers = [
         'From: Chata Hlinenka <'.SENDER_MAIL.'>',
@@ -732,8 +765,10 @@ function send_mail_html_inline(
         'Content-Type: '.$mimeContentType,
     ];
     if ($replyTo) $headers[] = 'Reply-To: <'.$replyTo.'>';
+    if (strcasecmp($to, OWNER_MAIL) !== 0) $headers[] = 'Cc: <'.OWNER_MAIL.'>';
     $accepted = @mail($to, '=?UTF-8?B?'.base64_encode($subject).'?=', $body, implode("\r\n", $headers));
     if (!$accepted) error_log('Hlinenka: PHP mail() neprevzal automatickou odpoved hostovi');
+    log_outgoing_mail($to, $subject, $plain, $accepted);
     return $accepted;
 }
 
@@ -1232,6 +1267,11 @@ if ($method === 'GET') {
             echo "SUMMARY:Obsazeno\r\nEND:VEVENT\r\n";
         }
         echo "END:VCALENDAR\r\n"; exit;
+    }
+    if ($action === 'sent-mails') {
+        require_admin();
+        $items=data_store(static function(array &$d,bool &$save):array { return $d['sentEmails'] ?? []; });
+        send_json(['ok'=>true,'items'=>array_reverse(array_slice($items,-500))]);
     }
     if ($action === 'admin') {
         require_admin();

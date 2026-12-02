@@ -24,7 +24,7 @@ label input,label textarea{margin-top:5px}small,.muted{color:#667468}.row{displa
 .record{padding:18px 0;border-top:1px solid var(--line)}.record p{margin:6px 0;font-size:13px;overflow-wrap:anywhere}
 .record .top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .status{display:inline-block;padding:3px 9px;border-radius:99px;background:#ede8c8;color:#6b5819;font-size:12px}
-.status.approved{background:#d8ebd9;color:#236033}.status.awaiting_deposit{background:#fff0cf;color:#7b521a}.status.rejected{background:#eee4e1;color:#754c43}
+.mail-record{border-top:1px solid var(--line);padding:15px 0}.mail-record summary{cursor:pointer;font-weight:600}.mail-record pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui,sans-serif;background:#f6f7f3;padding:12px;border-radius:8px}.status.approved{background:#d8ebd9;color:#236033}.status.awaiting_deposit{background:#fff0cf;color:#7b521a}.status.rejected{background:#eee4e1;color:#754c43}
 .price-row{display:grid;grid-template-columns:2fr 1.3fr 1.3fr 1fr 1fr auto;gap:10px;align-items:end;margin:11px 0}
 .price-row label{min-width:0}.price-row input{min-width:0}
 .notice{background:#edf2e9;border-radius:8px;padding:13px 15px;margin:18px 0}
@@ -59,6 +59,17 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
     <div><h1>Správa rezervací</h1><p class="muted">Poptávky, čekání na zálohu, potvrzené termíny, ceník a iCal</p></div>
     <div class="row"><button id="toggleManual" type="button">+ Nová rezervace</button>    <button class="secondary" id="logout">Odhlásit</button></div>
   </div>
+  <div class="row" role="tablist" aria-label="Sekce administrace" style="margin:15px 0">
+    <button id="dmReservationsTab" role="tab" aria-selected="true" type="button">Rezervace</button>
+    <button id="dmSentMailsTab" role="tab" aria-selected="false" class="secondary" type="button">Odeslané e-maily</button>
+  </div>
+  <div id="sentMailsSection" class="panel hidden" role="tabpanel">
+    <h2>Odeslané e-maily</h2>
+    <p class="muted">Záznamy zpráv odeslaných systémem DM od zapnutí evidence. Stav „Předáno“ znamená přijetí poštovním serverem, nikoli potvrzené doručení. Kopie odcházejí na david@mikala.cz; zprávy adresované přímo na tuto adresu se neposílají dvakrát. PDF přílohy nejsou v poštovním protokolu ukládané.</p>
+    <div class="row"><button id="reloadSentMails" class="secondary" type="button">Aktualizovat přehled</button><span id="sentMailsCount" class="muted"></span></div>
+    <div id="sentMailsList"><p class="muted">Zatím žádné záznamy.</p></div>
+  </div>
+  <div id="dmReservationsContent">
   <div class="kpis" id="kpis"></div>
   <section class="panel hidden" id="manualPanel">
     <h2>Nová rezervace – ruční zadání</h2>
@@ -161,6 +172,7 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
       <button type="button" id="importIcal">Importovat obsazené termíny</button>
     </div>
   </section>
+  </div>
 </div>
 <p id="feedback" role="status"></p>
 </main><footer>Chata Hliněnka · Soukromá administrace</footer>
@@ -181,6 +193,40 @@ async function post(action,data={}){
   const r=await fetch(API+'?action='+encodeURIComponent(action),{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(data)});
   const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Chyba serveru');return d;
 }
+let dmActiveTab='reservations';
+function switchDmTab(tab){
+  dmActiveTab=tab;
+  byId('dmReservationsContent').classList.toggle('hidden',tab!=='reservations');
+  byId('sentMailsSection').classList.toggle('hidden',tab!=='mails');
+  for(const [name,id] of [['reservations','dmReservationsTab'],['mails','dmSentMailsTab']]){
+    byId(id).setAttribute('aria-selected',name===tab?'true':'false');
+    byId(id).classList.toggle('secondary',name!==tab);
+  }
+  if(tab==='mails')loadSentMails();
+}
+async function loadSentMails(){
+  byId('sentMailsList').textContent='Načítám poštovní evidenci…';
+  try{
+    const d=await get('sent-mails');
+    const arr=d.items||[];
+    byId('sentMailsCount').textContent=arr.length+' záznamů (zobrazuje se nejvýše 500 nejnovějších)';
+    byId('sentMailsList').innerHTML=arr.length?arr.map(r=>{
+      const date=createdAt(r.createdAt);
+      const status=r.accepted?'Předáno poštovní službě':'Odeslání selhalo';
+      return '<details class="mail-record"><summary>'+escapeHtml(date)+' · '+escapeHtml(r.subject)+' · '+escapeHtml(r.to)
+        +' · '+escapeHtml(status)+'</summary>'
+        +'<p><b>Komu:</b> '+escapeHtml(r.to)+'</p>'
+        +'<p><b>Kopie:</b> '+escapeHtml(r.cc||'Bez kopie – zpráva již směřovala provozovateli')+'</p>'
+        +'<p><b>Předmět:</b> '+escapeHtml(r.subject)+'</p>'
+        +'<p><b>Stav:</b> '+escapeHtml(status)+' · '+escapeHtml(r.transport||'')+'</p>'
+        +(r.attachment?'<p><b>Příloha:</b> '+escapeHtml(r.attachment)+' (soubor není v evidenci uložen)</p>':'')
+        +'<pre>'+escapeHtml(r.body||'')+'</pre></details>';
+    }).join(''):'<p class="muted">Zatím nejsou zaznamenané žádné odeslané zprávy.</p>';
+  }catch(e){byId('sentMailsList').textContent='Přehled nelze načíst: '+e.message;}
+}
+byId('dmReservationsTab').onclick=()=>switchDmTab('reservations');
+byId('dmSentMailsTab').onclick=()=>switchDmTab('mails');
+byId('reloadSentMails').onclick=loadSentMails;
 async function refresh(){
   try{
     const d=await get('admin');
