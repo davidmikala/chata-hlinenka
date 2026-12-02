@@ -240,7 +240,7 @@ async function refresh(){
       const status=r.status==='awaiting_deposit'&&isFull?'Čeká na úhradu 100 %':({pending:'Nová poptávka',external_incomplete:'Rezervace z portálu – doplnit údaje',awaiting_deposit:'Čeká na úhradu zálohy',approved:'Potvrzeno',rejected:'Zamítnuto'})[r.status]||r.status;
       const editExternal=(r.status==='external_incomplete'||(r.status==='pending'&&r.externalCalendar&&ownDocs.length===0))
         ? '<form class="external-edit hidden" data-external-edit="'+escapeHtml(r.id)+'" autocomplete="off">'
-          +'<p class="muted">Vyplň dostupné údaje. Můžeš uložit i neúplný záznam. Faktura ani e-mail nevzniknou.</p>'
+          +'<p class="muted">Vyplň údaje hosta, počet dospělých i dětí (0 pokud nejsou), cenu a fakturační adresu. Po uložení všech údajů se zpřístupní vystavení zálohové faktury. Faktura ani e-mail se samotným uložením nevytvoří.</p>'
           +'<div class="grid2">'
           +'<label>Jméno hosta<input name="name" maxlength="100" value="'+escapeHtml(r.name||'')+'"></label>'
           +'<label>E-mail<input name="email" type="email" maxlength="150" value="'+escapeHtml(r.email||'')+'"></label>'
@@ -264,7 +264,7 @@ async function refresh(){
        (r.source==='Web'?'<p><b>Upozornění e-mailem: '+(r.emailNoticeStatus==='accepted'?'Předáno poštovní službě (doručení neověřeno)':r.emailNoticeStatus==='failed'?'Odeslání selhalo':'Bez potvrzeného odeslání')+'</b></p>':'')+
        invoices+
        editExternal+
-       '<div class="row">'+(r.status==='external_incomplete'?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Vystavit fakturu 100 %':'Vystavit zálohovou fakturu 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
+       '<div class="row">'+(r.status==='external_incomplete'?'<button data-act="prepare-deposit" data-id="'+escapeHtml(r.id)+'">Vystavit zálohovou fakturu 50 %</button><button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Vystavit fakturu 100 %':'Vystavit zálohovou fakturu 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
        (r.status==='pending'&&r.externalCalendar&&ownDocs.length===0?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Upravit údaje rezervace</button>':'')+
        (r.status==='pending'?'<button class="secondary" data-act="invoice-customer" data-id="'+escapeHtml(r.id)+'">Fakturační údaje hosta</button><button class="secondary" data-act="set-agreed-price" data-id="'+escapeHtml(r.id)+'">Upravit sjednanou cenu</button>':'')+
        (r.status==='approved'&&r.invoiceBalanceId&&!r.balancePaidAt?'<button data-act="record-balance" data-id="'+escapeHtml(r.id)+'">Doplatek přijat – vystavit vyúčtování</button>':'')+
@@ -366,6 +366,25 @@ byId('records').addEventListener('submit',async e=>{
 byId('records').onclick=async(e)=>{
   const button=e.target.closest('button[data-act]');if(!button)return;
   const id=button.dataset.id,act=button.dataset.act;
+  if(act==='prepare-deposit'){
+    const form=[...byId('records').querySelectorAll('form[data-external-edit]')]
+      .find(f=>f.dataset.externalEdit===id);
+    if(form){
+      form.classList.remove('hidden');
+      form.scrollIntoView({behavior:'smooth',block:'center'});
+      const missing=['name','email','phone','adults','children','price','billingAddress']
+        .filter(k=>form.elements.namedItem(k).value.trim()==='');
+      const msg=missing.length
+        ? 'Pro vystavení zálohové faktury doplň chybějící údaje: '+missing.map(k=>({
+          name:'jméno hosta',email:'e-mail',phone:'telefon',adults:'počet dospělých',
+          children:'počet dětí (zadej 0, pokud nejsou)',price:'celková cena',
+          billingAddress:'fakturační adresa'}[k])).join(', ')+'. Potom ulož údaje.'
+        : 'Údaje vypadají vyplněné. Klikni na „Uložit údaje“. Potom se zpřístupní vystavení zálohové faktury.';
+      const feedbackNode=form.querySelector('[data-external-message]');
+      feedbackNode.textContent=msg;feedback(msg,true);
+    }else feedback('Tuto rezervaci nelze zatím fakturovat. Obnov stránku a doplň údaje.',true);
+    return;
+  }
   if(act==='external-booking-complete'){
     for(const f of byId('records').querySelectorAll('form[data-external-edit]')){
       if(f.dataset.externalEdit===id){
