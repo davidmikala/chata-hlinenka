@@ -515,7 +515,7 @@ function mail_transport_name(): string { return smtp_settings() ? 'smtp' : 'php-
 function log_outgoing_mail(string $to, string $subject, string $plain, bool $accepted, string $attachment = ''): void {
     try {
         $subjectLower = mb_strtolower($subject,'UTF-8');
-        $authentication = str_contains($subjectLower,'přihlášen') || str_contains($subjectLower,'prihlasen') || str_contains($subjectLower,'ověřovací kód');
+        $authentication = str_contains($subjectLower,'přihlaš') || str_contains($subjectLower,'prihlas') || str_contains($subjectLower,'ověřovací kód');
         data_store(static function(array &$d,bool &$save) use ($to,$subject,$plain,$accepted,$attachment,$authentication): void {
             $d['sentEmails'] ??= [];
             $d['sentEmails'][] = [
