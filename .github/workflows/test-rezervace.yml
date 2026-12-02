@@ -119,6 +119,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq poppler-utils
 
+      - name: Otestovat ukladani externi rezervace do soukrome evidence
+        shell: bash
+        run: bash scripts/test-external-booking-save.sh
+
       - name: Otestovat fakturacni cyklus a lokalni QR platbu
         shell: bash
         run: bash scripts/test-invoices.sh

@@ -1308,9 +1308,24 @@ if ($action === 'external-booking-complete') {
         return false;
     });
     if(!$result) err('Rezervace k doplnění nebyla nalezena; obnovte seznam.',404);
-    send_json(['ok'=>true,'complete'=>$complete,'message'=>$complete
-        ?'Údaje uloženy a rezervace připravena k vystavení faktury. Nic nebylo odesláno.'
-        :'Zadané údaje byly uloženy. Některé povinné údaje stále chybí, lze je doplnit později.']);
+    // Ověřit skutečnou perzistenci novým načtením ze souboru, ne pouze stavem v paměti.
+    $stored=data_store(static function(array &$d,bool &$save) use ($id):?array {
+        foreach($d['records']??[] as $r) if(($r['id']??'')===$id) return $r;
+        return null;
+    });
+    if(!$stored || ($stored['name']??'')!==$name || ($stored['email']??'')!==$email
+        || ($stored['phone']??'')!==$phone || ($stored['billingAddress']??'')!==$address
+        || ($stored['adults']??null)!==$adults || ($stored['children']??null)!==$children
+        || ($stored['price']??null)!==$price || ($stored['status']??'')!==($complete?'pending':'external_incomplete')) {
+        err('Údaje se nepodařilo ověřit po uložení. Nezavírejte formulář a zkuste znovu.',500);
+    }
+    send_json(['ok'=>true,'complete'=>$complete,'savedRecord'=>[
+        'id'=>$id,'name'=>$name,'email'=>$email,'phone'=>$phone,
+        'adults'=>$adults,'children'=>$children,'price'=>$price,
+        'billingAddress'=>$address,'status'=>$stored['status']],
+        'message'=>$complete
+        ?'Údaje uloženy a ověřeny v evidenci. Rezervace je připravena k vystavení faktury. Nic nebylo odesláno.'
+        :'Zadané údaje uloženy a ověřeny v evidenci. Zbývající položky lze doplnit později.']);
 }
 
 if ($action === 'manual-reservation') {

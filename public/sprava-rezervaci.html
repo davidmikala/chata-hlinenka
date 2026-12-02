@@ -346,6 +346,16 @@ byId('records').addEventListener('submit',async e=>{
   button.disabled=true;message.textContent='Ukládám…';
   try{
     const d=await post('external-booking-complete',{id,...fields});
+    // Zkontrolovat i aktuální odpověď administrace, že se zobrazí stejné hodnoty.
+    const check=await get('admin');
+    const stored=(check.records||[]).find(x=>x.id===id);
+    const ok=stored&&['name','email','phone','billingAddress'].every(k=>String(stored[k]??'')===fields[k])
+      && ['adults','children','price'].every(k=>fields[k]===''?stored[k]==null:Number(stored[k])===Number(fields[k]));
+    if(!ok){
+      message.textContent='Server vrátil odpověď, ale uložené údaje se při opětovném načtení neshodují. Formulář zůstal otevřený.';
+      feedback(message.textContent,true);
+      return;
+    }
     message.textContent=d.message;
     await refresh();feedback(d.message);
   }catch(err){
