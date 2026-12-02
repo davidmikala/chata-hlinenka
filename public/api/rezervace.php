@@ -1618,12 +1618,9 @@ if ($action === 'record-balance') {
     });
     if (isset($result['error'])) err($result['error'], 409);
     $inv = $result['invoice'];
-    $sent = empty($inv['customerEmail']) ? false : send_mail_text(
-        $inv['customerEmail'],'Vyúčtování pobytu – Chata Hliněnka',
-        "Dobrý den,\n\npotvrzujeme přijetí doplatku za pobyt na Chatě Hliněnka.\n"
-          ."Vaše vyúčtovací faktura ".$inv['number']." je vystavená, zbývá uhradit 0 Kč.\n\n"
-          ."Doklad: ".invoice_public_link($inv)."\n\nTěšíme se na vás!\nChata Hliněnka", OWNER_MAIL);
-    send_json(['ok'=>true,'notified'=>$sent,'invoice'=>$inv['number']]);
+    // Vyúčtovací doklad se založí, odešle se až na výslovný pokyn v administraci.
+    send_json(['ok'=>true,'notified'=>null,'invoice'=>$inv['number']]);
+
 }
 
 if ($action === 'decision') {
@@ -1725,61 +1722,17 @@ if ($action === 'decision') {
     if (isset($result['error'])) err($result['error'],409);
     $r = $result['record'];
     $invoice = $result['invoice'];
-    $sent = true;
-    if (!empty($r['email'])) {
-        if ($status === 'awaiting_deposit') {
-            $isFull = $invoice['type'] === 'full';
-            $text = "Dobrý den,\n\nVaši poptávku na Chatu Hliněnka jsme předběžně odsouhlasili a zasíláme "
-              ."platební podklady k rezervaci termínu ".$r['start']." až ".$r['end'].".\n\n"
-              .($isFull ? "Faktura na celou cenu pobytu č. " : "Zálohová faktura č. ").$invoice['number']."\n"
-              .($isFull ? "Celá cena ubytování (100 %): " : "Záloha (50 % ceny pobytu): ")
-              .money_cz((int)$invoice['amount'])."\n"
-              ."Splatnost: ".date_cz($invoice['due'])
-              .($isFull ? " (úhrada ihned, nejpozději před příjezdem)\n" : " (5 kalendářních dnů)\n")
-              ."Variabilní symbol: ".$invoice['variableSymbol']."\n\n"
-              ."PDF fakturu najdete v příloze tohoto e-mailu. QR platba je součástí PDF.\n"
-              ."Doklad můžete opětovně otevřít zde:\n".invoice_public_link($invoice)."\n\n"
-              ."Termín se stane závaznou rezervací po vašem odsouhlasení nabídky, připsání "
-              .($isFull ? "celé částky" : "zálohy")." a našem písemném potvrzení.\n\nS pozdravem\nChata Hliněnka";
-            $sent = send_invoice_pdf($invoice,
-                $isFull ? 'Faktura za celý pobyt – Chata Hliněnka'
-                        : 'Zálohová faktura k rezervaci – Chata Hliněnka',
-                $text);
-        } elseif ($status === 'approved') {
-            if ($invoice['type'] === 'full') {
-                $text = "Dobrý den,\n\npotvrzujeme pobyt na Chatě Hliněnka: ".$r['start']." až ".$r['end'].".\n\n"
-                    ."Přijali jsme celou cenu ubytování ".money_cz((int)$r['price']).". "
-                    ."Faktura ".$invoice['number']." byla označena jako uhrazená. "
-                    ."Žádný další doplatek ceny ubytování se nepožaduje. "
-                    ."Termín je potvrzen a veden jako obsazený.\n\n"
-                    ."Doklad: ".invoice_public_link($invoice)."\n\n"
-                    ."Vratná kauce a skutečná spotřeba elektřiny se vypořádají zvlášť dle podmínek.\n\n"
-                    ."S pozdravem\nChata Hliněnka";
-            } else {
-                $text = "Dobrý den,\n\npotvrzujeme váš termín pobytu na Chatě Hliněnka: "
-                  .$r['start']." až ".$r['end'].".\n\n"
-                  ."Záloha ".money_cz((int)$r['depositAmountPaid'])." byla přijata. "
-                  ."Termín je potvrzen a veden jako obsazený.\n\n"
-                  ."Zbývající doplatek: ".money_cz((int)$invoice['amount']).". "
-                  ."Uhraďte jej dle platebních pokynů, nejpozději před předáním chaty.\n\n"
-                  ."Podklady k doplatku včetně QR platby: ".invoice_public_link($invoice)."\n\n"
-                  ."Na dalších podrobnostech se domluvíme e-mailem nebo telefonicky.\nChata Hliněnka";
-            }
-            $sent = send_mail_text($r['email'], 'Potvrzení pobytu – Chata Hliněnka', $text, OWNER_MAIL);
-        } else {
-            $text = "Bohužel nemůžeme potvrdit vámi poptávaný termín na Chatě Hliněnka: "
-                .$r['start']." až ".$r['end'].".\n\nNa podrobnostech se domluvíme e-mailem nebo telefonicky.\nChata Hliněnka";
-            $sent = send_mail_text($r['email'], 'Poptávka pobytu – Chata Hliněnka', $text, OWNER_MAIL);
-        }
-    }
+    // Doklady a potvrzení se nikdy neposílají automaticky při změně stavu.
+    // Odeslání dokladu je samostatná akce resend-invoice, spuštěná operátorem.
     if ($status === 'awaiting_deposit') {
-        $kindMessage = $invoice['type'] === 'full' ? 'Faktura na 100 % ceny' : 'Zálohová faktura';
-        send_json(['ok'=>true, 'notified'=>$sent, 'invoice'=>$invoice['number'],
-            'fullPayment'=>$invoice['type'] === 'full',
-            'message'=>$sent ? $kindMessage.' vystavena a odeslána zákazníkovi jako PDF příloha. Termín zatím není blokován.'
-                            : $kindMessage.' vystavena, ale odeslání PDF přílohy se nepodařilo. Ověřte SMTP/PDF a použijte Znovu poslat.']);
+        send_json(['ok'=>true,'notified'=>null,'invoice'=>$invoice['number'],
+            'fullPayment'=>$invoice['type']==='full',
+            'message'=>'Doklad vystaven a uložen. E-mail nebyl odeslán. Použijte samostatné tlačítko Odeslat doklad.']);
     }
-    send_json(['ok'=>true,'notified'=>$sent,'fullPayment'=>($invoice['type'] ?? '') === 'full']);
+    send_json(['ok'=>true,'notified'=>null,
+        'fullPayment'=>($invoice['type'] ?? '')==='full',
+        'message'=>'Změna uložena. Automatické odesílání e-mailů je vypnuto.']);
+
 }
 if ($action === 'block') {
     $start = (string)($body['start'] ?? ''); $end = (string)($body['end'] ?? '');
