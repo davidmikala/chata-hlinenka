@@ -132,6 +132,31 @@ function echalupy_feed_url(string $input): ?string {
     if ($host !== 'e-chalupy.cz' && !str_ends_with($host, '.e-chalupy.cz')) return null;
     return $url;
 }
+
+// Podrobnosti události ukládáme výhradně v soukromé evidenci.
+// iCal nemusí jméno, e-mail, telefon ani cenu obsahovat; nic nedohadujeme.
+// X-GUEST-* jsou pouze volitelná explicitní pole, ne standard portálů.
+function external_ical_details(string $body): array {
+    $out = [];
+    $keys = [
+        'UID'=>'uid', 'SUMMARY'=>'summary', 'DESCRIPTION'=>'description',
+        'X-GUEST-NAME'=>'guestName', 'X-GUEST-EMAIL'=>'guestEmail',
+        'X-GUEST-PHONE'=>'guestPhone', 'X-GUEST-COUNT'=>'guestCount',
+        'X-PRICE'=>'price',
+    ];
+    foreach ($keys as $icalKey => $field) {
+        if (!preg_match('/^'.preg_quote($icalKey,'/').'(?:;[^:\\n]+)?:([^\\n]*)$/mi', $body, $m)) continue;
+        $text = trim(str_replace(['\\n','\\N','\\,','\\;'], ["\n","\n",",",";"], $m[1]));
+        if ($text === '') continue;
+        $text = mb_substr($text, 0, $field === 'description' ? 1000 : 200, 'UTF-8');
+        if ($field === 'guestEmail' && !filter_var($text, FILTER_VALIDATE_EMAIL)) continue;
+        if ($field === 'price' && !preg_match('/^[0-9]{1,7}$/D', $text)) continue;
+        if ($field === 'guestCount' && (!ctype_digit($text) || (int)$text > 12)) continue;
+        $out[$field] = $text;
+    }
+    return $out;
+}
+
 function echalupy_parse_ical(string $raw): ?array {
     if (!str_contains($raw, 'BEGIN:VCALENDAR') || !str_contains($raw, 'END:VCALENDAR')) return null;
     $raw = preg_replace("/\r\n[ \t]|\n[ \t]/", '', str_replace("\r\n", "\n", $raw));
@@ -148,10 +173,66 @@ function echalupy_parse_ical(string $raw): ?array {
         $b = substr($end[1], 0, 4).'-'.substr($end[1], 4, 2).'-'.substr($end[1], 6, 2);
         if (!valid_day($a) || !valid_day($b) || $a >= $b) continue;
         // Pouze data: nikdy neprenasej jmena hostu z externiho feedu.
-        $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b];
+        $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b] + external_ical_details($body);
     }
     return array_values($events);
 }
+
+function sync_external_booking_records(array &$d, bool &$save, string $portal, array $events): void {
+    $source = $portal === 'megaubytko' ? 'MegaUbytko' : 'e-chalupy.cz';
+    $d['records'] ??= [];
+    foreach ($events as $event) {
+        $start = (string)($event['start'] ?? '');
+        $end = (string)($event['end'] ?? '');
+        if (!valid_day($start) || !valid_day($end) || $start >= $end || $end < date('Y-m-d')) continue;
+        // Stejný termín může do několika portálů přijít z našeho vlastního exportu.
+        // Vlastní rezervace a již převzaté rezervace z jiného portálu znovu nevytvářet.
+        $existing = null;
+        foreach ($d['records'] as $idx => $record) {
+            if (($record['status'] ?? '') === 'rejected') continue;
+            if (($record['start'] ?? '') !== $start || ($record['end'] ?? '') !== $end) continue;
+            if (($record['source'] ?? '') === 'Ruční blokace') continue;
+            $existing = $idx;
+            break;
+        }
+        if ($existing !== null) {
+            // Doplňovat jen dosud prázdná explicitní pole, nerušit ruční změny.
+            $r =& $d['records'][$existing];
+            if (($r['status'] ?? '') === 'external_incomplete' && ($r['externalCalendar'] ?? '') === $portal) {
+                foreach (['guestName'=>'name', 'guestEmail'=>'email', 'guestPhone'=>'phone'] as $src => $dest) {
+                    if (empty($r[$dest]) && !empty($event[$src])) {
+                        $r[$dest] = mb_substr((string)$event[$src], 0, $dest === 'email' ? 150 : 100);
+                        $save = true;
+                    }
+                }
+                if (empty($r['externalSummary']) && !empty($event['summary'])) {
+                    $r['externalSummary'] = (string)$event['summary']; $save = true;
+                }
+            }
+            unset($r);
+            continue;
+        }
+        $r = [
+            'id' => bin2hex(random_bytes(12)),
+            'start' => $start, 'end' => $end,
+            'name' => (string)($event['guestName'] ?? ''),
+            'email' => (string)($event['guestEmail'] ?? ''),
+            'phone' => (string)($event['guestPhone'] ?? ''),
+            'status' => 'external_incomplete',
+            'source' => $source,
+            'externalCalendar' => $portal,
+            'externalUID' => (string)($event['uid'] ?? ''),
+            'externalSummary' => (string)($event['summary'] ?? ''),
+            'createdAt' => date(DATE_ATOM),
+        ];
+        if (isset($event['guestCount'])) $r['people'] = (int)$event['guestCount'];
+        if (isset($event['price'])) $r['price'] = (int)$event['price'];
+        if (!empty($event['description'])) $r['message'] = (string)$event['description'];
+        $d['records'][] = $r;
+        $save = true;
+    }
+}
+
 function echalupy_refresh(bool $force = false): array {
     $settings = data_store(static function(array &$d, bool &$save): array {
         return [
@@ -187,6 +268,7 @@ function echalupy_refresh(bool $force = false): array {
         $result = data_store(static function(array &$d, bool &$save) use ($url, $events): array {
             if (($d['echalupyUrl'] ?? '') !== $url) return ['enabled'=>false, 'count'=>0];
             $d['echalupyOccupied'] = $events;
+            sync_external_booking_records($d, $save, 'echalupy', $events);
             $d['echalupyLastOk'] = time();
             $d['echalupyError'] = '';
             $save = true;
@@ -248,7 +330,7 @@ function megaubytko_parse_ical(string $raw): ?array {
         $b = substr($end[1], 0, 4).'-'.substr($end[1], 4, 2).'-'.substr($end[1], 6, 2);
         if (!valid_day($a) || !valid_day($b) || $a >= $b) continue;
         // Pouze data: nikdy neprenasej jmena hostu z externiho feedu.
-        $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b];
+        $events[$a.'|'.$b] = ['start'=>$a,'end'=>$b] + external_ical_details($body);
     }
     return array_values($events);
 }
@@ -287,6 +369,7 @@ function megaubytko_refresh(bool $force = false): array {
         $result = data_store(static function(array &$d, bool &$save) use ($url, $events): array {
             if (($d['megaubytkoUrl'] ?? '') !== $url) return ['enabled'=>false, 'count'=>0];
             $d['megaubytkoOccupied'] = $events;
+            sync_external_booking_records($d, $save, 'megaubytko', $events);
             $d['megaubytkoLastOk'] = time();
             $d['megaubytkoError'] = '';
             $save = true;
@@ -313,6 +396,26 @@ function megaubytko_conflict(array $d, string $start, string $end): bool {
                     && ($r['end'] ?? '') === ($row['end'] ?? '')) {$own = true; break;}
             }
             if (!$own) return true;
+        }
+    }
+    return false;
+}
+
+
+// Presne prevzeti vlastni rezervace z MegaUbytka do DM.
+// Shodny termin ve dvou kalendarich povolime jen pri explicitnim potvrzeni v administraci.
+// Castecny prekryv ci jiny interval zustava kolizi.
+function external_transfer_conflict(array $d, string $start, string $end, string $portal): bool {
+    $sourceKey = $portal === 'megaubytko' ? 'megaubytkoOccupied' : 'echalupyOccupied';
+    $hasExact = false;
+    foreach ($d[$sourceKey] ?? [] as $row) {
+        if (($row['start'] ?? '') === $start && ($row['end'] ?? '') === $end) $hasExact = true;
+    }
+    if (!$hasExact) return true;
+    foreach (['megaubytkoOccupied','echalupyOccupied'] as $key) {
+        foreach ($d[$key] ?? [] as $row) {
+            if ($start < ($row['end'] ?? '') && $end > ($row['start'] ?? '')
+                && (($row['start'] ?? '') !== $start || ($row['end'] ?? '') !== $end)) return true;
         }
     }
     return false;
@@ -1097,8 +1200,8 @@ if ($method === 'GET') {
                 'occupied' => array_values(array_merge(
                     array_map(fn($r) => ['start' => $r['start'], 'end' => $r['end']],
                         array_values(array_filter($d['records'] ?? [], fn($r) => ($r['status'] ?? '') === 'approved'))),
-                    $d['echalupyOccupied'] ?? [],
-                    $d['megaubytkoOccupied'] ?? []
+                    array_map(fn($r) => ['start'=>$r['start'], 'end'=>$r['end']], $d['echalupyOccupied'] ?? []),
+                    array_map(fn($r) => ['start'=>$r['start'], 'end'=>$r['end']], $d['megaubytkoOccupied'] ?? [])
                 )),
                 'pricing' => pricing_values($d),
             ];
@@ -1128,6 +1231,8 @@ if ($method === 'GET') {
     }
     if ($action === 'admin') {
         require_admin();
+        // Refresh pri otevreni administrace; interval uvnitr funkcí maximalne 1x/10 min.
+        echalupy_refresh(); megaubytko_refresh();
         $d = data_store(fn(array &$d, bool &$save) => $d);
         unset($d['otp'], $d['last_code_at'], $d['ip_times']);
         send_json(['ok' => true, 'records' => $d['records'] ?? [], 'pricing' => pricing_values($d),
@@ -1138,6 +1243,9 @@ if ($method === 'GET') {
                 'lastOk'=>(int)($d['echalupyLastOk'] ?? 0),
                 'count'=>count($d['echalupyOccupied'] ?? []),
                 'error'=>(string)($d['echalupyError'] ?? '')],
+            'externalBookings' => array_merge(
+                array_map(fn($r)=>['portal'=>'echalupy']+$r, $d['echalupyOccupied'] ?? []),
+                array_map(fn($r)=>['portal'=>'megaubytko']+$r, $d['megaubytkoOccupied'] ?? [])),
             'megaubytko' => ['configured'=>!empty($d['megaubytkoUrl']),
                 'lastOk'=>(int)($d['megaubytkoLastOk'] ?? 0),
                 'count'=>count($d['megaubytkoOccupied'] ?? []),
@@ -1159,6 +1267,38 @@ $body = payload();
 // U verejnych poptavek pravidelne obnovit i zmeny z e-chalupy.
 if (in_array($action, ['inquiry','decision','block'], true)) { echalupy_refresh(); megaubytko_refresh(); }
 
+
+
+if ($action === 'external-booking-complete') {
+    require_admin();
+    $id = required_text($body['id'] ?? null, 80, 'ID');
+    $name = required_text($body['name'] ?? null, 100, 'jméno hosta');
+    $email = required_text($body['email'] ?? null, 150, 'e-mail');
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) err('Zkontrolujte e-mail hosta.');
+    $phone = required_text($body['phone'] ?? null, 40, 'telefon');
+    $adults = filter_var($body['adults'] ?? null, FILTER_VALIDATE_INT);
+    $children = filter_var($body['children'] ?? null, FILTER_VALIDATE_INT);
+    if ($adults === false || $adults < 1 || $children === false || $children < 0
+        || $adults + $children > 12) err('Počet hostů musí být 1 až 12, včetně dospělého.');
+    $price = filter_var($body['price'] ?? null, FILTER_VALIDATE_INT);
+    if ($price === false || $price < 1000 || $price > 1000000) err('Zkontrolujte sjednanou cenu.');
+    $address = trim((string)($body['billingAddress'] ?? ''));
+    if (mb_strlen($address) > 300) err('Fakturační adresa je příliš dlouhá.');
+    $result = data_store(function(array &$d, bool &$save) use ($id,$name,$email,$phone,$adults,$children,$price,$address): bool {
+        foreach ($d['records'] as &$r) {
+            if (($r['id'] ?? '') !== $id || ($r['status'] ?? '') !== 'external_incomplete') continue;
+            $r['name']=$name; $r['billingName']=$name; $r['email']=$email; $r['phone']=$phone;
+            $r['adults']=$adults; $r['children']=$children; $r['people']=$adults+$children;
+            $r['price']=$price; $r['billingAddress']=$address;
+            $r['status']='pending';
+            $save=true;
+            return true;
+        }
+        return false;
+    });
+    if (!$result) err('Externí rezervace k doplnění nebyla nalezena.',404);
+    send_json(['ok'=>true]);
+}
 
 if ($action === 'manual-reservation') {
     // Novy host zadany provozovatelem, bez verejneho pristupu a bez okamzite fakturace.
@@ -1183,14 +1323,33 @@ if ($action === 'manual-reservation') {
     if (mb_strlen($address, 'UTF-8') > 300) err('Fakturacni adresa je prilis dlouha.');
     $message = trim((string)($body['message'] ?? ''));
     if (mb_strlen($message, 'UTF-8') > 2000) err('Poznamka je prilis dlouha.');
-    echalupy_refresh(); megaubytko_refresh();
+    $portal = (string)($body['externalPortal'] ?? (!empty($body['takeFromMega']) ? 'megaubytko' : ''));
+    if (!in_array($portal, ['', 'megaubytko', 'echalupy'], true)) err('Neznámý zdroj externí rezervace.');
+    $takeFromMega = $portal === 'megaubytko';
+    $takeFromEchalupy = $portal === 'echalupy';
+    echalupy_refresh();
+    $megaSync = megaubytko_refresh($takeFromMega);
+    $echaSync = $takeFromEchalupy ? echalupy_refresh(true) : null;
+    if ($takeFromMega && (empty($megaSync['enabled']) || !empty($megaSync['error'])
+        || empty($megaSync['lastOk']) || $megaSync['lastOk'] < time()-86400)) {
+        err('Pro prevzeti z MegaUbytka je nutna uspesna aktualni iCal synchronizace. Zkontrolujte propojeni.', 409);
+    }
+    if ($takeFromEchalupy && (empty($echaSync['enabled']) || empty($echaSync['lastOk'])
+        || $echaSync['lastOk'] < time()-86400 || !empty($echaSync['error']))) {
+        err('Pro prevzeti z e-chalupy je nutna aktualni uspesna synchronizace.', 409);
+    }
     $created = data_store(function(array &$d, bool &$save) use (
-        $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message
+        $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message, $portal
     ) {
-        if (overlaps($d['records'] ?? [], $start, $end)
-            || echalupy_conflict($d, $start, $end)
-            || megaubytko_conflict($d, $start, $end)) {
-            return ['error'=>'Termin je obsazeny v systemu DM nebo na propojenem portalu.'];
+        if (($portal !== '' && array_filter($d['records'] ?? [], fn($r) =>
+                ($r['start'] ?? '') === $start && ($r['end'] ?? '') === $end
+                && !empty($r['externalCalendar']) && ($r['status'] ?? '') !== 'rejected'))
+            || overlaps($d['records'] ?? [], $start, $end)
+            || ($portal !== '' ? external_transfer_conflict($d, $start, $end, $portal)
+                : (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end)))) {
+            return ['error'=>$portal !== ''
+                ? 'Neni nalezen presne shodny termin v MegaUbytku, nebo se prekryva s jinou blokaci. Nejprve odstrante vlastni rucni blokaci a overte synchronizaci.'
+                : 'Termin je obsazeny v systemu DM nebo na propojenem portalu.'];
         }
         $r = [
             'id'=>bin2hex(random_bytes(12)),
@@ -1199,7 +1358,8 @@ if ($action === 'manual-reservation') {
             'adults'=>$adults, 'children'=>$children,
             'address'=>$address, 'billingName'=>$name, 'billingAddress'=>$address,
             'message'=>$message, 'price'=>$price,
-            'status'=>'pending', 'source'=>'Ruční zadání', 'createdAt'=>date(DATE_ATOM),
+            'status'=>'pending', 'source'=>$portal === 'megaubytko' ? 'MegaUbytko – převzato' : ($portal === 'echalupy' ? 'e-chalupy – převzato' : 'Ruční zadání'),
+            'externalCalendar'=>$portal ?: null, 'createdAt'=>date(DATE_ATOM),
         ];
         $d['records'][] = $r;
         $save = true;
@@ -1458,12 +1618,9 @@ if ($action === 'record-balance') {
     });
     if (isset($result['error'])) err($result['error'], 409);
     $inv = $result['invoice'];
-    $sent = empty($inv['customerEmail']) ? false : send_mail_text(
-        $inv['customerEmail'],'Vyúčtování pobytu – Chata Hliněnka',
-        "Dobrý den,\n\npotvrzujeme přijetí doplatku za pobyt na Chatě Hliněnka.\n"
-          ."Vaše vyúčtovací faktura ".$inv['number']." je vystavená, zbývá uhradit 0 Kč.\n\n"
-          ."Doklad: ".invoice_public_link($inv)."\n\nTěšíme se na vás!\nChata Hliněnka", OWNER_MAIL);
-    send_json(['ok'=>true,'notified'=>$sent,'invoice'=>$inv['number']]);
+    // Vyúčtovací doklad se založí, odešle se až na výslovný pokyn v administraci.
+    send_json(['ok'=>true,'notified'=>null,'invoice'=>$inv['number']]);
+
 }
 
 if ($action === 'decision') {
@@ -1483,7 +1640,9 @@ if ($action === 'decision') {
             if (!$validTransition) return ['error'=>'Tuto změnu stavu nelze provést.'];
             if ($status === 'approved' &&
                 (overlaps($d['records'] ?? [], $r['start'], $r['end'], $id)
-                 || (echalupy_conflict($d, $r['start'], $r['end']) || megaubytko_conflict($d, $r['start'], $r['end'])))) {
+                 || ((in_array(($r['externalCalendar'] ?? ''), ['megaubytko', 'echalupy'], true))
+                    ? external_transfer_conflict($d, $r['start'], $r['end'], (string)$r['externalCalendar'])
+                    : (echalupy_conflict($d, $r['start'], $r['end']) || megaubytko_conflict($d, $r['start'], $r['end']))))) {
                 return ['error'=>'Termín mezitím potvrdila jiná rezervace. Platbu je nutné individuálně vypořádat.'];
             }
             if ($status === 'rejected' && !empty($r['depositPaidAt'])) {
@@ -1498,7 +1657,7 @@ if ($action === 'decision') {
                 if (!isset($r['price']) || !is_numeric($r['price']) || (int)$r['price'] < 1) {
                     return ['error'=>'U této poptávky nejprve nastavte písemně dohodnutou celkovou cenu pobytu.'];
                 }
-                if (empty($r['billingAddress']) && ($r['source'] ?? '') !== 'Ruční zadání') {
+                if (empty($r['billingAddress']) && !in_array(($r['source'] ?? ''), ['Ruční zadání', 'MegaUbytko – převzato', 'e-chalupy – převzato'], true)) {
                     return ['error'=>'Nejprve doplňte fakturační jméno a adresu odběratele.'];
                 }
                 if (invoice_record($d, $id, 'deposit') || invoice_record($d, $id, 'full')) {
@@ -1563,61 +1722,17 @@ if ($action === 'decision') {
     if (isset($result['error'])) err($result['error'],409);
     $r = $result['record'];
     $invoice = $result['invoice'];
-    $sent = true;
-    if (!empty($r['email'])) {
-        if ($status === 'awaiting_deposit') {
-            $isFull = $invoice['type'] === 'full';
-            $text = "Dobrý den,\n\nVaši poptávku na Chatu Hliněnka jsme předběžně odsouhlasili a zasíláme "
-              ."platební podklady k rezervaci termínu ".$r['start']." až ".$r['end'].".\n\n"
-              .($isFull ? "Faktura na celou cenu pobytu č. " : "Zálohová faktura č. ").$invoice['number']."\n"
-              .($isFull ? "Celá cena ubytování (100 %): " : "Záloha (50 % ceny pobytu): ")
-              .money_cz((int)$invoice['amount'])."\n"
-              ."Splatnost: ".date_cz($invoice['due'])
-              .($isFull ? " (úhrada ihned, nejpozději před příjezdem)\n" : " (5 kalendářních dnů)\n")
-              ."Variabilní symbol: ".$invoice['variableSymbol']."\n\n"
-              ."PDF fakturu najdete v příloze tohoto e-mailu. QR platba je součástí PDF.\n"
-              ."Doklad můžete opětovně otevřít zde:\n".invoice_public_link($invoice)."\n\n"
-              ."Termín se stane závaznou rezervací po vašem odsouhlasení nabídky, připsání "
-              .($isFull ? "celé částky" : "zálohy")." a našem písemném potvrzení.\n\nS pozdravem\nChata Hliněnka";
-            $sent = send_invoice_pdf($invoice,
-                $isFull ? 'Faktura za celý pobyt – Chata Hliněnka'
-                        : 'Zálohová faktura k rezervaci – Chata Hliněnka',
-                $text);
-        } elseif ($status === 'approved') {
-            if ($invoice['type'] === 'full') {
-                $text = "Dobrý den,\n\npotvrzujeme pobyt na Chatě Hliněnka: ".$r['start']." až ".$r['end'].".\n\n"
-                    ."Přijali jsme celou cenu ubytování ".money_cz((int)$r['price']).". "
-                    ."Faktura ".$invoice['number']." byla označena jako uhrazená. "
-                    ."Žádný další doplatek ceny ubytování se nepožaduje. "
-                    ."Termín je potvrzen a veden jako obsazený.\n\n"
-                    ."Doklad: ".invoice_public_link($invoice)."\n\n"
-                    ."Vratná kauce a skutečná spotřeba elektřiny se vypořádají zvlášť dle podmínek.\n\n"
-                    ."S pozdravem\nChata Hliněnka";
-            } else {
-                $text = "Dobrý den,\n\npotvrzujeme váš termín pobytu na Chatě Hliněnka: "
-                  .$r['start']." až ".$r['end'].".\n\n"
-                  ."Záloha ".money_cz((int)$r['depositAmountPaid'])." byla přijata. "
-                  ."Termín je potvrzen a veden jako obsazený.\n\n"
-                  ."Zbývající doplatek: ".money_cz((int)$invoice['amount']).". "
-                  ."Uhraďte jej dle platebních pokynů, nejpozději před předáním chaty.\n\n"
-                  ."Podklady k doplatku včetně QR platby: ".invoice_public_link($invoice)."\n\n"
-                  ."Na dalších podrobnostech se domluvíme e-mailem nebo telefonicky.\nChata Hliněnka";
-            }
-            $sent = send_mail_text($r['email'], 'Potvrzení pobytu – Chata Hliněnka', $text, OWNER_MAIL);
-        } else {
-            $text = "Bohužel nemůžeme potvrdit vámi poptávaný termín na Chatě Hliněnka: "
-                .$r['start']." až ".$r['end'].".\n\nNa podrobnostech se domluvíme e-mailem nebo telefonicky.\nChata Hliněnka";
-            $sent = send_mail_text($r['email'], 'Poptávka pobytu – Chata Hliněnka', $text, OWNER_MAIL);
-        }
-    }
+    // Doklady a potvrzení se nikdy neposílají automaticky při změně stavu.
+    // Odeslání dokladu je samostatná akce resend-invoice, spuštěná operátorem.
     if ($status === 'awaiting_deposit') {
-        $kindMessage = $invoice['type'] === 'full' ? 'Faktura na 100 % ceny' : 'Zálohová faktura';
-        send_json(['ok'=>true, 'notified'=>$sent, 'invoice'=>$invoice['number'],
-            'fullPayment'=>$invoice['type'] === 'full',
-            'message'=>$sent ? $kindMessage.' vystavena a odeslána zákazníkovi jako PDF příloha. Termín zatím není blokován.'
-                            : $kindMessage.' vystavena, ale odeslání PDF přílohy se nepodařilo. Ověřte SMTP/PDF a použijte Znovu poslat.']);
+        send_json(['ok'=>true,'notified'=>null,'invoice'=>$invoice['number'],
+            'fullPayment'=>$invoice['type']==='full',
+            'message'=>'Doklad vystaven a uložen. E-mail nebyl odeslán. Použijte samostatné tlačítko Odeslat doklad.']);
     }
-    send_json(['ok'=>true,'notified'=>$sent,'fullPayment'=>($invoice['type'] ?? '') === 'full']);
+    send_json(['ok'=>true,'notified'=>null,
+        'fullPayment'=>($invoice['type'] ?? '')==='full',
+        'message'=>'Změna uložena. Automatické odesílání e-mailů je vypnuto.']);
+
 }
 if ($action === 'block') {
     $start = (string)($body['start'] ?? ''); $end = (string)($body['end'] ?? '');
