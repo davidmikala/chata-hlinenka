@@ -112,7 +112,7 @@ jobs:
           grep -Fq 'echalupy_refresh' public/api/rezervace.php
           grep -Fq 'echalupy_conflict' public/api/rezervace.php
           grep -Fq 'Obsazené intervaly z e-chalupy.cz' public/sprava-rezervaci.html
-          grep -Fq "|| (\$r['source'] ?? '') === 'iCal'" public/api/rezervace.php
+          grep -Fq 'megaubytko_refresh();' public/api/rezervace.php
 
       - name: Nainstalovat nastroje pro overeni PDF souboru
         run: |
