@@ -1294,12 +1294,15 @@ if ($action === 'external-booking-complete') {
         && $children!==null && $price!==null && $address!=='';
     $result=data_store(function(array &$d,bool &$save) use ($id,$name,$email,$phone,$adults,$children,$price,$address,$complete):bool {
         foreach($d['records'] as &$r) {
-            if(($r['id']??'')!==$id || ($r['status']??'')!=='external_incomplete') continue;
+            if(($r['id']??'')!==$id || !in_array(($r['status']??''),['external_incomplete','pending'],true)
+                || !in_array(($r['externalCalendar']??''),['megaubytko','echalupy'],true)) continue;
+            foreach($d['invoices']??[] as $invoice) if(($invoice['reservationId']??'')===$id)
+                err('Rezervace má vystavený doklad. Údaje nelze tímto formulářem změnit.',409);
             $r['name']=$name; $r['billingName']=$name; $r['email']=$email; $r['phone']=$phone;
             $r['adults']=$adults; $r['children']=$children;
             $r['people']=$adults!==null && $children!==null?$adults+$children:null;
             $r['price']=$price; $r['billingAddress']=$address;
-            if($complete) $r['status']='pending';
+            $r['status']=$complete?'pending':'external_incomplete';
             $r['updatedAt']=date(DATE_ATOM); $save=true; return true;
         }
         return false;
