@@ -318,6 +318,27 @@ function megaubytko_conflict(array $d, string $start, string $end): bool {
     return false;
 }
 
+
+// Presne prevzeti vlastni rezervace z MegaUbytka do DM.
+// Shodny termin ve dvou kalendarich povolime jen pri explicitnim potvrzeni v administraci.
+// Castecny prekryv ci jiny interval zustava kolizi.
+function megaubytko_transfer_conflict(array $d, string $start, string $end): bool {
+    $hasExactMega = false;
+    foreach ($d['megaubytkoOccupied'] ?? [] as $row) {
+        if ($start < ($row['end'] ?? '') && $end > ($row['start'] ?? '')) {
+            if (($row['start'] ?? '') === $start && ($row['end'] ?? '') === $end) {
+                $hasExactMega = true;
+            } else return true;
+        }
+    }
+    if (!$hasExactMega) return true;
+    foreach ($d['echalupyOccupied'] ?? [] as $row) {
+        if ($start < ($row['end'] ?? '') && $end > ($row['start'] ?? '')
+            && (($row['start'] ?? '') !== $start || ($row['end'] ?? '') !== $end)) return true;
+    }
+    return false;
+}
+
 // Schválený ceník za celou chatu – balíčky pobytů, nikoli cena za každý den.
 // Staré orientační denní sazby z prototypu se pro výpočet nepoužívají.
 function pricing_values(array $d): array {
@@ -1183,14 +1204,22 @@ if ($action === 'manual-reservation') {
     if (mb_strlen($address, 'UTF-8') > 300) err('Fakturacni adresa je prilis dlouha.');
     $message = trim((string)($body['message'] ?? ''));
     if (mb_strlen($message, 'UTF-8') > 2000) err('Poznamka je prilis dlouha.');
-    echalupy_refresh(); megaubytko_refresh();
+    $takeFromMega = !empty($body['takeFromMega']);
+    echalupy_refresh();
+    $megaSync = megaubytko_refresh($takeFromMega);
+    if ($takeFromMega && (empty($megaSync['enabled']) || !empty($megaSync['error'])
+        || empty($megaSync['lastOk']) || $megaSync['lastOk'] < time()-86400)) {
+        err('Pro prevzeti z MegaUbytka je nutna uspesna aktualni iCal synchronizace. Zkontrolujte propojeni.', 409);
+    }
     $created = data_store(function(array &$d, bool &$save) use (
-        $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message
+        $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message, $takeFromMega
     ) {
         if (overlaps($d['records'] ?? [], $start, $end)
-            || echalupy_conflict($d, $start, $end)
-            || megaubytko_conflict($d, $start, $end)) {
-            return ['error'=>'Termin je obsazeny v systemu DM nebo na propojenem portalu.'];
+            || ($takeFromMega ? megaubytko_transfer_conflict($d, $start, $end)
+                : (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end)))) {
+            return ['error'=>$takeFromMega
+                ? 'Neni nalezen presne shodny termin v MegaUbytku, nebo se prekryva s jinou blokaci. Nejprve odstrante vlastni rucni blokaci a overte synchronizaci.'
+                : 'Termin je obsazeny v systemu DM nebo na propojenem portalu.'];
         }
         $r = [
             'id'=>bin2hex(random_bytes(12)),
@@ -1199,7 +1228,8 @@ if ($action === 'manual-reservation') {
             'adults'=>$adults, 'children'=>$children,
             'address'=>$address, 'billingName'=>$name, 'billingAddress'=>$address,
             'message'=>$message, 'price'=>$price,
-            'status'=>'pending', 'source'=>'Ruční zadání', 'createdAt'=>date(DATE_ATOM),
+            'status'=>'pending', 'source'=>$takeFromMega ? 'MegaUbytko – převzato' : 'Ruční zadání',
+            'externalCalendar'=>$takeFromMega ? 'megaubytko' : null, 'createdAt'=>date(DATE_ATOM),
         ];
         $d['records'][] = $r;
         $save = true;
@@ -1483,7 +1513,9 @@ if ($action === 'decision') {
             if (!$validTransition) return ['error'=>'Tuto změnu stavu nelze provést.'];
             if ($status === 'approved' &&
                 (overlaps($d['records'] ?? [], $r['start'], $r['end'], $id)
-                 || (echalupy_conflict($d, $r['start'], $r['end']) || megaubytko_conflict($d, $r['start'], $r['end'])))) {
+                 || ((($r['externalCalendar'] ?? '') === 'megaubytko')
+                    ? megaubytko_transfer_conflict($d, $r['start'], $r['end'])
+                    : (echalupy_conflict($d, $r['start'], $r['end']) || megaubytko_conflict($d, $r['start'], $r['end']))))) {
                 return ['error'=>'Termín mezitím potvrdila jiná rezervace. Platbu je nutné individuálně vypořádat.'];
             }
             if ($status === 'rejected' && !empty($r['depositPaidAt'])) {
@@ -1498,7 +1530,7 @@ if ($action === 'decision') {
                 if (!isset($r['price']) || !is_numeric($r['price']) || (int)$r['price'] < 1) {
                     return ['error'=>'U této poptávky nejprve nastavte písemně dohodnutou celkovou cenu pobytu.'];
                 }
-                if (empty($r['billingAddress']) && ($r['source'] ?? '') !== 'Ruční zadání') {
+                if (empty($r['billingAddress']) && !in_array(($r['source'] ?? ''), ['Ruční zadání', 'MegaUbytko – převzato'], true)) {
                     return ['error'=>'Nejprve doplňte fakturační jméno a adresu odběratele.'];
                 }
                 if (invoice_record($d, $id, 'deposit') || invoice_record($d, $id, 'full')) {
