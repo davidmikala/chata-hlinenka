@@ -1244,14 +1244,17 @@ if ($action === 'manual-reservation') {
         || empty($megaSync['lastOk']) || $megaSync['lastOk'] < time()-86400)) {
         err('Pro prevzeti z MegaUbytka je nutna uspesna aktualni iCal synchronizace. Zkontrolujte propojeni.', 409);
     }
-    if ($takeFromEchalupy && (empty($echaSync['enabled']) || !empty($echaSync['lastOk'])
-        && $echaSync['lastOk'] < time()-86400 || !empty($echaSync['error']))) {
+    if ($takeFromEchalupy && (empty($echaSync['enabled']) || empty($echaSync['lastOk'])
+        || $echaSync['lastOk'] < time()-86400 || !empty($echaSync['error']))) {
         err('Pro prevzeti z e-chalupy je nutna aktualni uspesna synchronizace.', 409);
     }
     $created = data_store(function(array &$d, bool &$save) use (
         $start, $end, $name, $email, $phone, $adults, $children, $price, $address, $message, $portal
     ) {
-        if (overlaps($d['records'] ?? [], $start, $end)
+        if (($portal !== '' && array_filter($d['records'] ?? [], fn($r) =>
+                ($r['start'] ?? '') === $start && ($r['end'] ?? '') === $end
+                && !empty($r['externalCalendar']) && ($r['status'] ?? '') !== 'rejected'))
+            || overlaps($d['records'] ?? [], $start, $end)
             || ($portal !== '' ? external_transfer_conflict($d, $start, $end, $portal)
                 : (echalupy_conflict($d, $start, $end) || megaubytko_conflict($d, $start, $end)))) {
             return ['error'=>$portal !== ''
