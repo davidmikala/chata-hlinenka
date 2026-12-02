@@ -41,15 +41,13 @@ curl -fsS "$api?action=resend-invoice" -H "Cookie: HLINENKA_ADMIN=$sid" \
  -H 'Content-Type: application/json' -d '{"id":"qa-document-mail"}' | jq -e '.ok==true and .notified==true'
 grep -Fiq 'Cc: <david@mikala.cz>' "$tmp/mail.eml"
 curl -fsS "$api?action=sent-mails" -H "Cookie: HLINENKA_ADMIN=$sid" |
- jq -e '.items|length==1 and .[0].to=="host@example.com" and .[0].cc=="david@mikala.cz" and .[0].accepted==true' 2>/dev/null || \
- curl -fsS "$api?action=sent-mails" -H "Cookie: HLINENKA_ADMIN=$sid" |
- jq -e '.items|length==1 and .items[0].to=="host@example.com" and .items[0].cc=="david@mikala.cz" and .items[0].accepted==true'
+ jq -e '(.items|length)==1 and .items[0].to=="host@example.com" and .items[0].cc=="david@mikala.cz" and .items[0].accepted==true'
 # OTP přímo provozovateli – bez druhé kopie a bez uložení kódu do historie.
 curl -fsS "$api?action=request-code" -H 'Content-Type: application/json' -d '{}' | jq -e '.ok==true'
 if grep -Fiq 'Cc: <david@mikala.cz>' "$tmp/mail.eml";then
  echo "OTP pro provozovatele se nesmi kopirovat dvakrat" >&2; exit 1
 fi
 curl -fsS "$api?action=sent-mails" -H "Cookie: HLINENKA_ADMIN=$sid" | jq -e '
- .items|length==2 and .[0].to=="david@mikala.cz" and .[0].cc=="" and
- (.[0].body|contains("Obsah ověřovacího e-mailu se neukládá"))'
+ (.items|length)==2 and .items[0].to=="david@mikala.cz" and .items[0].cc=="" and
+ (.items[0].body|contains("Obsah ověřovacího e-mailu se neukládá"))'
 echo "PASS: kopie provozovateli, evidence odeslani, pristup pouze pro admina, skryty OTP."
