@@ -86,7 +86,7 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
   <section class="panel">
     <h2>Fakturační údaje a automatické doklady</h2>
     <p id="billingStatus" class="notice">Načítám fakturační nastavení…</p>
-    <p class="muted">Dodavatelem je David Mikala jako provozovatel Chaty Hliněnka, nikoli společnost MIKALA. Jméno, adresu, IČO a bankovní účet jsme doplnili podle potvrzených údajů; před ostrým vystavováním ověřte i režim DPH a správnost uložených platebních údajů. Zálohová faktura = proforma, po přijetí zálohy se vystaví podklady pro doplatek. Po potvrzení doplatku vznikne vyúčtovací faktura.</p>
+    <p class="muted">Dodavatelem je David Mikala jako provozovatel Chaty Hliněnka, nikoli společnost MIKALA. Jméno, adresu, IČO a bankovní účet jsme doplnili podle potvrzených údajů; před ostrým vystavováním ověřte i režim DPH a správnost uložených platebních údajů. Zálohová faktura = proforma, po přijetí zálohy se vytvoří podklady pro doplatek bez automatického odeslání. Po potvrzení doplatku vznikne vyúčtovací faktura.</p>
     <form id="billingForm">
       <div class="grid2">
         <label>Jméno / název ubytovatele<input id="sellerName" required maxlength="150" value="David Mikala"></label>
@@ -101,7 +101,7 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
       <p><button type="submit">Uložit fakturační údaje</button></p>
     </form>
   </section>
-  <section class="panel"><h2>Poptávky a rezervace</h2><p class="muted">Stav „Čeká na úhradu“ je pouze interní a termín neblokuje. Poptávky s příjezdem do 5 dnů mají fakturu rovnou na 100 % ceny, ostatní zálohu 50 %. Oba doklady se odesílají jako PDF příloha. Ve veřejném kalendáři se zobrazují až definitivně potvrzené rezervace.</p><p class="notice" id="mailStatus">Kontroluji nastavení e-mailových upozornění…</p><div id="records"></div></section>
+  <section class="panel"><h2>Poptávky a rezervace</h2><p class="muted">Stav „Čeká na úhradu“ je pouze interní a termín neblokuje. Poptávky s příjezdem do 5 dnů mají fakturu rovnou na 100 % ceny, ostatní zálohu 50 %. Doklady se ukládají do DM a odesílají se až ručně samostatným tlačítkem. Ve veřejném kalendáři se zobrazují až definitivně potvrzené rezervace.</p><p class="notice" id="mailStatus">Kontroluji nastavení e-mailových upozornění…</p><div id="records"></div></section>
   <section class="panel">
     <h2>Rezervace a obsazenost importované z portálů</h2>
     <p class="muted">Automaticky načítané položky z e-chalupy.cz a MegaUbytka. Import iCal obvykle poskytuje jen termín; kontaktní a fakturační údaje se zobrazí pouze tehdy, pokud je portál výslovně předává. Importované termíny se nově automaticky zakládají také do seznamu rezervací výše jako „Rezervace z portálu – doplnit údaje“. Nic se automaticky nefakturuje ani neodesílá. Vystavení platební výzvy je samostatný krok.</p>
@@ -226,7 +226,7 @@ async function refresh(){
       byId(key).value=settings[key]||'';
     }
     byId('billingStatus').textContent=d.billingReady
-      ? 'Fakturace je připravena. Po odsouhlasení nabídky se automaticky vystaví zálohová PDF faktura (50 %), nebo při příjezdu do 5 dnů faktura na celou částku (100 %).'
+      ? 'Fakturace je připravena. Doklad vystavíš ručně tlačítkem u rezervace. E-mail s fakturou odešleš až samostatným tlačítkem Odeslat doklad e-mailem.'
       : settings.vatMode==='vat'
         ? 'Plátce DPH: automatické vystavování je z bezpečnostních důvodů pozastavené, dokud nebude ověřeno správné účtování DPH a dokladů k přijatým platbám.'
         : 'Fakturace není aktivní. Doplňte a uložte správné údaje ubytovatele, IČO, režim DPH a český IBAN.';
