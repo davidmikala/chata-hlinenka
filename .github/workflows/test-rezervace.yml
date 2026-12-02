@@ -123,6 +123,10 @@ jobs:
         shell: bash
         run: bash scripts/test-external-booking-save.sh
 
+      - name: Otestovat fakturu Penicka 2026001
+        shell: bash
+        run: bash scripts/test-penicka-invoice-number.sh
+
       - name: Otestovat fakturacni cyklus a lokalni QR platbu
         shell: bash
         run: bash scripts/test-invoices.sh
