@@ -104,7 +104,7 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
   <section class="panel"><h2>Poptávky a rezervace</h2><p class="muted">Stav „Čeká na úhradu“ je pouze interní a termín neblokuje. Poptávky s příjezdem do 5 dnů mají fakturu rovnou na 100 % ceny, ostatní zálohu 50 %. Oba doklady se odesílají jako PDF příloha. Ve veřejném kalendáři se zobrazují až definitivně potvrzené rezervace.</p><p class="notice" id="mailStatus">Kontroluji nastavení e-mailových upozornění…</p><div id="records"></div></section>
   <section class="panel">
     <h2>Rezervace a obsazenost importované z portálů</h2>
-    <p class="muted">Automaticky načítané položky z e-chalupy.cz a MegaUbytka. Import iCal obvykle poskytuje jen termín; kontaktní a fakturační údaje se zobrazí pouze tehdy, pokud je portál výslovně předává. Tyto položky nejsou samy o sobě fakturovatelnými rezervacemi. Pro vystavení dokladu položku převezmi do DM a doplň chybějící údaje.</p>
+    <p class="muted">Automaticky načítané položky z e-chalupy.cz a MegaUbytka. Import iCal obvykle poskytuje jen termín; kontaktní a fakturační údaje se zobrazí pouze tehdy, pokud je portál výslovně předává. Importované termíny se nově automaticky zakládají také do seznamu rezervací výše jako „Rezervace z portálu – doplnit údaje“. Nic se automaticky nefakturuje ani neodesílá. Vystavení platební výzvy je samostatný krok.</p>
     <div id="externalBookings"><p>Načítám externí kalendáře…</p></div>
   </section>
   <section class="panel">
@@ -237,7 +237,7 @@ async function refresh(){
       const todayLocal=new Date();todayLocal.setHours(12,0,0,0);
       const daysToArrival=Math.round((new Date(r.start+'T12:00:00').getTime()-todayLocal.getTime())/86400000);
       const lastMinute=daysToArrival>=0&&daysToArrival<=5;
-      const status=r.status==='awaiting_deposit'&&isFull?'Čeká na úhradu 100 %':({pending:'Nová poptávka',awaiting_deposit:'Čeká na úhradu zálohy',approved:'Potvrzeno',rejected:'Zamítnuto'})[r.status]||r.status;
+      const status=r.status==='awaiting_deposit'&&isFull?'Čeká na úhradu 100 %':({pending:'Nová poptávka',external_incomplete:'Rezervace z portálu – doplnit údaje',awaiting_deposit:'Čeká na úhradu zálohy',approved:'Potvrzeno',rejected:'Zamítnuto'})[r.status]||r.status;
       const invoices=ownDocs.length?'<div class="invoice-list"><strong>Doklady k pobytu</strong>'+ownDocs.map(doc=>
         '<div class="row"><a target="_blank" rel="noopener noreferrer" href="/api/rezervace.php?action=invoice-view&amp;token='+escapeHtml(doc.token)+'">'+escapeHtml(doc.number)+'</a>'+
         '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+'</span>'+
@@ -249,7 +249,7 @@ async function refresh(){
        '<p><b>Fakturační údaje:</b> '+escapeHtml(r.billingName||r.name)+' · '+escapeHtml(r.billingAddress||'Adresa dosud nevyplněna')+'</p>'+
        (r.source==='Web'?'<p><b>Upozornění e-mailem: '+(r.emailNoticeStatus==='accepted'?'Předáno poštovní službě (doručení neověřeno)':r.emailNoticeStatus==='failed'?'Odeslání selhalo':'Bez potvrzeného odeslání')+'</b></p>':'')+
        invoices+
-       '<div class="row">'+(r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Odsouhlasit – faktura 100 %':'Odsouhlasit – záloha 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
+       '<div class="row">'+(r.status==='external_incomplete'?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Odsouhlasit – faktura 100 %':'Odsouhlasit – záloha 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
        (r.status==='pending'?'<button class="secondary" data-act="invoice-customer" data-id="'+escapeHtml(r.id)+'">Fakturační údaje hosta</button><button class="secondary" data-act="set-agreed-price" data-id="'+escapeHtml(r.id)+'">Upravit sjednanou cenu</button>':'')+
        (r.status==='approved'&&r.invoiceBalanceId&&!r.balancePaidAt?'<button data-act="record-balance" data-id="'+escapeHtml(r.id)+'">Doplatek přijat – vystavit vyúčtování</button>':'')+
        (r.source==='Web'?'<button class="secondary" data-act="retry" data-id="'+escapeHtml(r.id)+'">Znovu poslat upozornění</button>':'')+
@@ -316,6 +316,26 @@ byId('logout').onclick=async()=>{try{await post('logout');byId('admin').classLis
 byId('records').onclick=async(e)=>{
   const button=e.target.closest('button[data-act]');if(!button)return;
   const id=button.dataset.id,act=button.dataset.act;
+  if(act==='external-booking-complete'){
+    const rows=await get('admin');
+    const r=(rows.records||[]).find(x=>x.id===id&&x.status==='external_incomplete');
+    if(!r){feedback('Rezervace již byla upravena. Obnov stránku.',true);return;}
+    const ask=(label,orig='')=>prompt(label,String(orig??''));
+    const name=ask('Jméno a příjmení hosta:',r.name);if(name===null)return;
+    const email=ask('E-mail hosta:',r.email);if(email===null)return;
+    const phone=ask('Telefon hosta:',r.phone);if(phone===null)return;
+    const adultsText=ask('Počet dospělých:',r.adults??2);if(adultsText===null)return;
+    const childrenText=ask('Počet dětí:',r.children??0);if(childrenText===null)return;
+    const priceText=ask('Celková dohodnutá cena v Kč:',r.price??'');if(priceText===null)return;
+    const billingAddress=ask('Fakturační adresa (možno doplnit později):',r.billingAddress||'');if(billingAddress===null)return;
+    if(!confirm('Uložit údaje externí rezervace do DM? Tím nevznikne faktura ani e-mail. Pokud už host zálohu zaplatil přes portál, NEODESÍLEJ další platební výzvu bez ověření účetního postupu.'))return;
+    try{
+      await post('external-booking-complete',{id,name:name.trim(),email:email.trim(),phone:phone.trim(),
+        adults:Number(adultsText),children:Number(childrenText),price:Number(priceText),billingAddress:billingAddress.trim()});
+      await refresh();feedback('Rezervace doplněna. Faktura nebyla vytvořena ani odeslána.');
+    }catch(err){feedback(err.message,true);}
+    return;
+  }
   if(act==='invoice-customer'){
     const name=prompt('Jméno a příjmení / název odběratele na faktuře:');
     if(name===null||!name.trim())return;
