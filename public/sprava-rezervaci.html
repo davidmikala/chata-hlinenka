@@ -76,8 +76,8 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
         <label>Celková sjednaná cena pobytu (Kč)<input id="mrPrice" type="number" min="1000" max="1000000" step="1" required></label>
         <label>Předpokládaná záloha (50 %)<input id="mrDeposit" readonly placeholder="Vypočítá se automaticky"></label>
       </div>
-      <label><input id="mrTakeFromMega" type="checkbox"> Převzít rezervaci z MegaUbytka (termín je tam již obsazen)</label>
-      <p class="muted">Tuto volbu použij pouze pro již potvrzenou rezervaci v MegaUbytku. Převzetí vyžaduje přesnou shodu termínu v aktuálním iCal a neodstraňuje existující ruční blokaci DM. Případnou vlastní ruční blokaci nejprve smaž. Údaje hosta i cenu vyplň podle potvrzené rezervace.</p>
+      <label>Zdroj rezervace<select id="mrExternalPortal"><option value="">Ruční zadání / přímá poptávka</option><option value="megaubytko">Převzít z MegaUbytka</option><option value="echalupy">Převzít z e-chalupy.cz</option></select></label>
+      <p class="muted">Převzetí ověřuje přesný obsazený termín v importu daného portálu. iCal běžně neposkytuje jméno, kontakty ani cenu – ty doplň podle potvrzení od hosta. Neodstraňuje ruční blokace v DM.</p>
       <label>Poznámka k rezervaci<textarea id="mrMessage" rows="2" maxlength="2000"></textarea></label>
       <p class="muted">Pozor: při příjezdu do 5 dnů systém podle stávajících pravidel vystaví platbu 100 % namísto zálohy.</p>
       <div class="row" style="margin-top:14px"><button type="submit" id="saveManual">Uložit novou rezervaci</button><button type="button" class="secondary" id="cancelManual">Zavřít</button></div>
@@ -102,6 +102,11 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
     </form>
   </section>
   <section class="panel"><h2>Poptávky a rezervace</h2><p class="muted">Stav „Čeká na úhradu“ je pouze interní a termín neblokuje. Poptávky s příjezdem do 5 dnů mají fakturu rovnou na 100 % ceny, ostatní zálohu 50 %. Oba doklady se odesílají jako PDF příloha. Ve veřejném kalendáři se zobrazují až definitivně potvrzené rezervace.</p><p class="notice" id="mailStatus">Kontroluji nastavení e-mailových upozornění…</p><div id="records"></div></section>
+  <section class="panel">
+    <h2>Rezervace a obsazenost importované z portálů</h2>
+    <p class="muted">Automaticky načítané položky z e-chalupy.cz a MegaUbytka. Import iCal obvykle poskytuje jen termín; kontaktní a fakturační údaje se zobrazí pouze tehdy, pokud je portál výslovně předává. Tyto položky nejsou samy o sobě fakturovatelnými rezervacemi. Pro vystavení dokladu položku převezmi do DM a doplň chybějící údaje.</p>
+    <div id="externalBookings"><p>Načítám externí kalendáře…</p></div>
+  </section>
   <section class="panel">
     <h2>Ruční blokace termínu</h2>
     <form id="blockForm">
@@ -195,6 +200,21 @@ async function refresh(){
         +'Poslední úspěšná aktualizace: '+(megaInfo.lastOk?new Date(megaInfo.lastOk*1000).toLocaleString('cs-CZ'):'zatím žádná')
         +' · Obsazené intervaly MegaUbytka: '+(megaInfo.count||0)
       : 'MegaUbytko zatím není propojené. Vlož exportní odkaz z MegaUbytka.';
+    const imported=(d.externalBookings||[]).filter(r=>r.start&&r.end).sort((a,b)=>a.start.localeCompare(b.start));
+    const safeText=v=>escapeHtml(String(v??''));
+    const externalHtml=imported.map(r=>{
+      const portalName=r.portal==='megaubytko'?'MegaUbytko':'e-chalupy.cz';
+      const fields=[['Souhrn',r.summary],['Jméno hosta',r.guestName],['E-mail',r.guestEmail],['Telefon',r.guestPhone],['Osob',r.guestCount],['Cena',r.price],['Poznámka portálu',r.description]]
+        .filter(([,v])=>v).map(([k,v])=>'<p><strong>'+safeText(k)+':</strong> '+safeText(v)+'</p>').join('');
+      return '<div class="record"><strong>'+safeText(portalName)+'</strong> · '+safeText(r.start)+' – '+safeText(r.end)
+        +(fields||'<p class="muted">Portál nepředal údaje hosta ani cenu.</p>')
+        +'<p><button class="secondary" type="button" data-import-portal="'+safeText(r.portal)
+        +'" data-start="'+safeText(r.start)+'" data-end="'+safeText(r.end)
+        +'" data-name="'+safeText(r.guestName||'')+'" data-email="'+safeText(r.guestEmail||'')
+        +'" data-phone="'+safeText(r.guestPhone||'')+'" data-price="'+safeText(r.price||'')
+        +'">Převzít do DM pro fakturaci</button></p></div>';
+    }).join('');
+    byId('externalBookings').innerHTML=externalHtml||'<p>Žádné importované termíny, případně nejsou nastavené exporty iCal.</p>';
     const records=d.records||[];
     byId('mailStatus').textContent='Příjemce upozornění: '+(d.notificationRecipient||'david@mikala.cz')
       +' · Způsob odeslání: '+(d.mailTransport==='smtp'?'Ověřené SMTP':'PHP mail (doručení nemusí být spolehlivé)')
@@ -240,6 +260,20 @@ async function refresh(){
     }
   }catch(e){byId('login').classList.remove('hidden');byId('admin').classList.add('hidden');feedback(e.message,true);}
 }
+byId('externalBookings').onclick=e=>{
+  const btn=e.target.closest('button[data-import-portal]');if(!btn)return;
+  byId('manualPanel').classList.remove('hidden');
+  byId('mrExternalPortal').value=btn.dataset.importPortal;
+  byId('mrStart').value=btn.dataset.start;
+  byId('mrEnd').value=btn.dataset.end;
+  byId('mrName').value=btn.dataset.name||'';
+  byId('mrEmail').value=btn.dataset.email||'';
+  byId('mrPhone').value=btn.dataset.phone||'';
+  byId('mrPrice').value=btn.dataset.price||'';
+  byId('mrDeposit').value='';
+  byId('manualPanel').scrollIntoView({behavior:'smooth',block:'start'});
+  feedback('Vyplň všechny chybějící údaje podle potvrzení rezervace z portálu. Uhrazenou zálohu nelze automaticky z iCal zjistit.');
+};
 const toggleManual=()=>byId('manualPanel').classList.toggle('hidden');
 byId('toggleManual').onclick=toggleManual;
 byId('cancelManual').onclick=()=>byId('manualPanel').classList.add('hidden');
@@ -256,7 +290,7 @@ byId('manualForm').onsubmit=async e=>{
     start:byId('mrStart').value,end:byId('mrEnd').value,
     adults:Number(byId('mrAdults').value),children:Number(byId('mrChildren').value),
     price:Number(byId('mrPrice').value),message:byId('mrMessage').value.trim(),
-    takeFromMega:byId('mrTakeFromMega').checked
+    externalPortal:byId('mrExternalPortal').value
   };
   if(data.adults+data.children>12){feedback('Maximální počet hostů je 12.',true);return;}
   if(data.end<=data.start){feedback('Odjezd musí být po příjezdu.',true);return;}
@@ -267,7 +301,7 @@ byId('manualForm').onsubmit=async e=>{
     byId('mrDeposit').value='';
     byId('manualPanel').classList.add('hidden');
     await refresh();
-    feedback(data.takeFromMega?'Rezervace z MegaUbytka je převzata do DM. Před vystavením faktury ověř, zda záloha už nebyla fakturovaná; vystavení automaticky odesílá nový doklad e-mailem.':'Nová rezervace byla uložena mezi poptávky. Nyní ji odsouhlas a vystav zálohovou fakturu.');
+    feedback(data.externalPortal?'Rezervace z portálu je převzata do DM. Před vystavením faktury ověř, zda záloha už nebyla fakturovaná; vystavení automaticky odesílá nový doklad e-mailem.':'Nová rezervace byla uložena mezi poptávky. Nyní ji odsouhlas a vystav zálohovou fakturu.');
   }catch(err){feedback(err.message,true);}
   finally{saveButton.disabled=false;}
 };
