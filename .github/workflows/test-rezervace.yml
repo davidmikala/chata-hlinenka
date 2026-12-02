@@ -127,6 +127,10 @@ jobs:
         shell: bash
         run: bash scripts/test-penicka-invoice-number.sh
 
+      - name: Otestovat kopie a prehled odeslanych emailu
+        shell: bash
+        run: bash scripts/test-sent-mail-log.sh
+
       - name: Otestovat fakturacni cyklus a lokalni QR platbu
         shell: bash
         run: bash scripts/test-invoices.sh
