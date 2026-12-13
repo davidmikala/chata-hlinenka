@@ -7,9 +7,9 @@ import './Barn.css';
 
 // pohled dovnitř stodoly
 const INSIDE = [
-  { src: tableImg, alt: 'Velký dřevěný stůl ve stodole', title: 'Stůl pro celou partu' },
-  { src: kitchenImg, alt: 'Kuchyňka s vinotékou a krbovými kamny ve stodole', title: 'Kuchyňka s vinotékou a výčepem' },
-  { src: dartsImg, alt: 'Osvětlený šipkový terč s cedulí Darts Zone na dřevěné stěně stodoly', title: 'Šipky na dlouhé večery' },
+  { src: tableImg, alt: 'Velký dřevěný stůl ve stodole' },
+  { src: kitchenImg, alt: 'Kuchyňka s vinotékou a krbovými kamny ve stodole' },
+  { src: dartsImg, alt: 'Osvětlený šipkový terč s cedulí Darts Zone na dřevěné stěně stodoly' },
 ];
 
 export default function Barn() {
@@ -31,10 +31,9 @@ export default function Barn() {
 
         <ul className="barn__inside">
           {INSIDE.map((p, i) => (
-            <li key={p.title} data-reveal style={{ '--d': `${i * 120}ms` }}>
+            <li key={p.alt} data-reveal style={{ '--d': `${i * 120}ms` }}>
               <figure className="barn__tile">
                 <img src={p.src} alt={p.alt} loading="lazy" />
-                <figcaption>{p.title}</figcaption>
               </figure>
             </li>
           ))}
