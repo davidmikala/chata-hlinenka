@@ -1,0 +1,54 @@
+name: Hlinenka - publikovani pouze vzhledu webu
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hlinenka-publikovat-vzhled.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-design:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nacist projekt
+        uses: actions/checkout@v4
+      - name: Nastavit Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalovat zavislosti
+        run: npm ci
+      - name: Sestavit verejny web
+        run: npm run build
+      - name: Nahrat pouze nove JS CSS a index bez zmeny API faktur
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$FTP_HOST" && test -n "$FTP_USER" && test -n "$FTP_PASSWORD"
+          test -f dist/index.html
+          # Neprovadet synchronizaci ani mazani. Nahrat jen nove soubory,
+          # ktere HTML index pouziva. Ostatni assety vcetne fotografii jsou jiz na webu.
+          shopt -s nullglob
+          assets=(dist/assets/index-*.js dist/assets/index-*.css)
+          test "${#assets[@]}" -ge 2
+          for file in "${assets[@]}"; do
+            name="${file##*/}"
+            curl --fail --silent --show-error --retry 3 --retry-all-errors \
+              --ssl-reqd --ftp-create-dirs \
+              --user "$FTP_USER:$FTP_PASSWORD" --upload-file "$file" \
+              "ftp://$FTP_HOST/public_html/assets/$name"
+          done
+          # Index nahrat az posledni, aby vzdy odkazoval na existujici assety.
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            --ssl-reqd --ftp-create-dirs \
+            --user "$FTP_USER:$FTP_PASSWORD" --upload-file dist/index.html \
+            "ftp://$FTP_HOST/public_html/index.html"
