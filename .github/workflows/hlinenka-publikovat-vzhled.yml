@@ -25,30 +25,21 @@ jobs:
         run: npm ci
       - name: Sestavit verejny web
         run: npm run build
-      - name: Nahrat pouze nove JS CSS a index bez zmeny API faktur
-        env:
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      - name: Pripravit pouze verejne soubory vzhledu
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$FTP_HOST" && test -n "$FTP_USER" && test -n "$FTP_PASSWORD"
-          test -f dist/index.html
-          # Neprovadet synchronizaci ani mazani. Nahrat jen nove soubory,
-          # ktere HTML index pouziva. Ostatni assety vcetne fotografii jsou jiz na webu.
-          shopt -s nullglob
-          assets=(dist/assets/index-*.js dist/assets/index-*.css)
-          test "${#assets[@]}" -ge 2
-          for file in "${assets[@]}"; do
-            name="${file##*/}"
-            curl --fail --silent --show-error --retry 3 --retry-all-errors \
-              --ssl-reqd --insecure --ftp-create-dirs \
-              --user "$FTP_USER:$FTP_PASSWORD" --upload-file "$file" \
-              "ftp://$FTP_HOST/public_html/assets/$name"
-          done
-          # Index nahrat az posledni, aby vzdy odkazoval na existujici assety.
-          curl --fail --silent --show-error --retry 3 --retry-all-errors \
-            --ssl-reqd --insecure --ftp-create-dirs \
-            --user "$FTP_USER:$FTP_PASSWORD" --upload-file dist/index.html \
-            "ftp://$FTP_HOST/public_html/index.html"
+          mkdir -p frontend-dist/assets
+          cp dist/index.html frontend-dist/index.html
+          cp dist/assets/index-*.js dist/assets/index-*.css frontend-dist/assets/
+      - name: Nahrat pouze vzhled na Webglobe bez zasahu do API
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./frontend-dist/
+          server-dir: ./public_html/
+          state-name: .ftp-deploy-frontend-state.json
