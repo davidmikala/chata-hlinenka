@@ -43,12 +43,12 @@ jobs:
           for file in "${assets[@]}"; do
             name="${file##*/}"
             curl --fail --silent --show-error --retry 3 --retry-all-errors \
-              --ssl-reqd --ftp-create-dirs \
+              --ssl-reqd --insecure --ftp-create-dirs \
               --user "$FTP_USER:$FTP_PASSWORD" --upload-file "$file" \
               "ftp://$FTP_HOST/public_html/assets/$name"
           done
           # Index nahrat az posledni, aby vzdy odkazoval na existujici assety.
           curl --fail --silent --show-error --retry 3 --retry-all-errors \
-            --ssl-reqd --ftp-create-dirs \
+            --ssl-reqd --insecure --ftp-create-dirs \
             --user "$FTP_USER:$FTP_PASSWORD" --upload-file dist/index.html \
             "ftp://$FTP_HOST/public_html/index.html"
