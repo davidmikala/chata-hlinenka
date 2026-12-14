@@ -1,0 +1,32 @@
+name: Hlinenka - overeni PHP na puvodnim Webglobe serveru
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hlinenka-overeni-webglobe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verejne testy bez osobnich udaju
+        shell: bash
+        run: |
+          set -uo pipefail
+          for proto in https http; do
+            for path in 'api/rezervace.php?action=health' 'api/rezervace.php?action=calendar' 'sprava-rezervaci.html'; do
+              echo "===== $proto : $path ====="
+              curl -sS -L --max-time 12 \
+                --resolve "www.chatahlinenka.cz:443:62.109.150.73" \
+                --resolve "www.chatahlinenka.cz:80:62.109.150.73" \
+                -o /tmp/wg-body -D /tmp/wg-headers \
+                -w 'STATUS=%{http_code} TYPE=%{content_type} IP=%{remote_ip} REDIRECT=%{redirect_url}\n' \
+                "$proto://www.chatahlinenka.cz/$path" || true
+              grep -iE '^(HTTP/|server:|content-type:|location:)' /tmp/wg-headers || true
+              if [[ "$path" == *'?action=health' || "$path" == *'?action=calendar' ]]; then
+                if head -c 100 /tmp/wg-body | grep -q '^<?php';then echo 'PHP_SOURCE_EXPOSED';else head -c 240 /tmp/wg-body;echo;fi
+              fi
+            done
+          done
