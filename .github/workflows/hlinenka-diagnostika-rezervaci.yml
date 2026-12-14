@@ -1,0 +1,28 @@
+name: Hlinenka - kontrola dostupnosti rezervaci
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hlinenka-diagnostika-rezervaci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Zkontrolovat verejny web a rezervacni API bez prihlaseni
+        shell: bash
+        run: |
+          set -uo pipefail
+          for host in 'https://www.chatahlinenka.cz' 'https://chatahlinenka.cz'; do
+            for path in '/' '/api/rezervace.php?action=health' '/api/rezervace.php?action=calendar' '/sprava-rezervaci.html'; do
+              echo "===== $host$path ====="
+              curl -L -sS --max-time 15 -D /tmp/hlinenka-headers -o /tmp/hlinenka-response -w 'HTTP=%{http_code} CONTENT_TYPE=%{content_type} REDIRECT=%{redirect_url}\n' "$host$path" || true
+              sed -n '1,12p' /tmp/hlinenka-headers 2>/dev/null || true
+              if [[ "$path" == *'?action=health' || "$path" == *'?action=calendar' ]]; then
+                head -c 700 /tmp/hlinenka-response 2>/dev/null || true
+                echo
+              fi
+            done
+          done
