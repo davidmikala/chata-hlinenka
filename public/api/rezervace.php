@@ -989,7 +989,8 @@ function create_invoice(array &$d, array $r, string $type, int $amountDue): arra
                 ? '2026001' : document_number($d, $type),
         'issued' => date('Y-m-d'),
         'due' => $type === 'deposit' ? date('Y-m-d', strtotime('+5 days'))
-             : ($type === 'full' ? date('Y-m-d') : null),
+             : ($type === 'full' ? date('Y-m-d')
+                 : ($type === 'balance' ? date('Y-m-d', strtotime((string)$r['start'].' -5 days')) : null)),
         'status' => $type === 'final' ? 'paid' : 'issued',
         'amount' => $amountDue,
         'total' => (int)$r['price'],
@@ -1725,11 +1726,14 @@ if ($action === 'resend-invoice') {
     $isAttached = in_array($inv['type'], ['deposit', 'full'], true);
     $subject = $inv['type'] === 'deposit' ? 'Zálohová faktura k pobytu – Chata Hliněnka'
         : ($inv['type'] === 'full' ? 'Faktura za celý pobyt – Chata Hliněnka'
-            : ($inv['type'] === 'balance' ? 'Podklady pro doplatek pobytu – Chata Hliněnka'
+            : ($inv['type'] === 'balance' ? 'Doplatek pobytu – splatnost 5 dnů před příjezdem – Chata Hliněnka'
                 : 'Vyúčtování pobytu – Chata Hliněnka'));
     $message = "Dobrý den,\n\nzasíláme vám doklad ".$inv['number']." k pobytu na Chatě Hliněnka ("
         .$inv['dateStart']." – ".$inv['dateEnd'].").\n\n"
         .($isAttached ? "PDF fakturu najdete v příloze tohoto e-mailu.\n" : '')
+        .(($inv['type'] ?? '') === 'balance'
+            ? "Zbývající část ceny pobytu uhraďte tak, aby byla připsána na účet nejpozději ".date_cz((string)$inv['due']).".\n"
+            : '')
         ."Doklad si můžete znovu otevřít, vytisknout či uložit zde:\n".$link
         ."\n\nS pozdravem\nChata Hliněnka";
     $sent = $isAttached
@@ -1737,6 +1741,41 @@ if ($action === 'resend-invoice') {
         : send_mail_text((string)$inv['customerEmail'], $subject, $message, OWNER_MAIL);
     send_json(['ok'=>true,'notified'=>$sent]);
 }
+if ($action === 'issue-balance') {
+    require_admin();
+    $id=required_text($body['id'] ?? null,80,'ID');
+    $result=data_store(static function(array &$d,bool &$save) use ($id):array {
+        foreach ($d['records'] ?? [] as &$r) {
+            if (($r['id'] ?? '') !== $id) continue;
+            if (($r['status'] ?? '') !== 'approved' || empty($r['depositPaidAt']))
+                return ['error'=>'Nejprve je nutné potvrdit přijetí zálohy.'];
+            if (invoice_record($d,$id,'full') || !empty($r['invoiceFullId']))
+                return ['error'=>'Tento pobyt má fakturu na 100 %; doplatek není potřeba.'];
+            if (!empty($r['balancePaidAt']) || invoice_record($d,$id,'final'))
+                return ['error'=>'Doplatek už byl uhrazen a vyúčtován.'];
+            if (invoice_record($d,$id,'balance'))
+                return ['error'=>'Výzva k doplatku již existuje; další nevystavujte.'];
+            $deposit=invoice_record($d,$id,'deposit');
+            if (!$deposit || ($deposit['status'] ?? '') !== 'paid')
+                return ['error'=>'Chybí evidovaná uhrazená záloha.'];
+            if (!filter_var(($r['email'] ?? ''),FILTER_VALIDATE_EMAIL))
+                return ['error'=>'U rezervace chybí platný e-mail hosta.'];
+            $amount=(int)($r['price'] ?? 0)-(int)$deposit['amount'];
+            if ($amount <= 0) return ['error'=>'U tohoto pobytu nezbývá kladný doplatek.'];
+            $inv=create_invoice($d,$r,'balance',$amount);
+            $r['invoiceBalanceId']=$inv['id'];
+            $r['updatedAt']=date(DATE_ATOM);
+            $save=true;
+            return ['invoice'=>$inv];
+        }
+        return ['error'=>'Rezervace nebyla nalezena.'];
+    });
+    if (isset($result['error'])) err($result['error'],409);
+    send_json(['ok'=>true,'invoice'=>$result['invoice']['number'],
+        'due'=>$result['invoice']['due'],
+        'message'=>'Výzva k doplatku byla vystavena a uložena. E-mail nebyl odeslán.']);
+}
+
 if ($action === 'record-balance') {
     $id = required_text($body['id'] ?? null, 80, 'ID');
     $result = data_store(function(array &$d, bool &$save) use ($id) {
@@ -1864,8 +1903,10 @@ if ($action === 'decision') {
                     // Celá částka byla zaplacena: bez druhé výzvy a bez duplicitní faktury.
                     $invoice = $full;
                 } else {
-                    $invoice = create_invoice($d, $r, 'balance', (int)$r['price']-(int)$deposit['amount']);
-                    $r['invoiceBalanceId'] = $invoice['id'];
+                    // Po zaplaceni zalohy pouze pripravit NAVRH doplatku v DM.
+                    // Samotny doklad vznikne az na explicitni kliknuti ubytovatele.
+                    $r['balanceProposalAt'] = date(DATE_ATOM);
+                    $r['balanceDue'] = date('Y-m-d', strtotime((string)$r['start'].' -5 days'));
                 }
             }
             if ($status === 'rejected') {
