@@ -1,0 +1,45 @@
+name: Hlinenka - zverejneni svatku a pravidel doplatku
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hlinenka-publikovat-cenik.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Zkontrolovat PHP a web
+        run: |
+          php -l public/api/rezervace.php
+          npm ci
+          npm run build
+          node scripts/test-holiday-pricing.mjs
+      - name: Pripravit pouze nutne soubory bez prepisu databaze a knihoven
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p holiday-deploy/api holiday-deploy/assets
+          cp dist/index.html holiday-deploy/index.html
+          cp dist/api/rezervace.php holiday-deploy/api/rezervace.php
+          cp dist/assets/index-*.js dist/assets/index-*.css holiday-deploy/assets/
+          test -s holiday-deploy/api/rezervace.php
+          test -s holiday-deploy/index.html
+      - name: Nahrat aktualizovane PHP a JS CSS pres Webglobe FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./holiday-deploy/
+          server-dir: ./public_html/
+          state-name: .ftp-deploy-holiday-state.json
