@@ -1732,7 +1732,7 @@ if ($action === 'resend-invoice') {
         .$inv['dateStart']." – ".$inv['dateEnd'].").\n\n"
         .($isAttached ? "PDF fakturu najdete v příloze tohoto e-mailu.\n" : '')
         .(($inv['type'] ?? '') === 'balance'
-            ? "Zbývající část ceny pobytu uhraďte tak, aby byla připsána na účet nejpozději ".date_cz((string)$inv['due']).".\n"
+            ? "Zbývající část ceny pobytu uhraďte tak, aby byla připsána na účet nejpozději ".date_cz((string)($inv['due'] ?: date('Y-m-d',strtotime((string)$inv['dateStart'].' -5 days')))).".\n"
             : '')
         ."Doklad si můžete znovu otevřít, vytisknout či uložit zde:\n".$link
         ."\n\nS pozdravem\nChata Hliněnka";
@@ -1745,7 +1745,7 @@ if ($action === 'issue-balance') {
     require_admin();
     $id=required_text($body['id'] ?? null,80,'ID');
     $result=data_store(static function(array &$d,bool &$save) use ($id):array {
-        foreach ($d['records'] ?? [] as &$r) {
+        foreach ($d['records'] as &$r) {
             if (($r['id'] ?? '') !== $id) continue;
             if (($r['status'] ?? '') !== 'approved' || empty($r['depositPaidAt']))
                 return ['error'=>'Nejprve je nutné potvrdit přijetí zálohy.'];
