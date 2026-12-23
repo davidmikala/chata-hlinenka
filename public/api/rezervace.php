@@ -432,6 +432,12 @@ function pricing_values(array $d): array {
             $defaults[$key] = $custom[$key];
         }
     }
+    $defaults['holidaySurcharge'] = isset($custom['holidaySurcharge']) && is_int($custom['holidaySurcharge'])
+        && $custom['holidaySurcharge'] >= 0 && $custom['holidaySurcharge'] <= 100000
+        ? $custom['holidaySurcharge'] : 2000;
+    $defaults['holidaySurchargeEnabled'] = isset($custom['holidaySurchargeEnabled'])
+        && is_bool($custom['holidaySurchargeEnabled'])
+        ? $custom['holidaySurchargeEnabled'] : true;
     return $defaults;
 }
 function season_for_night(string $day): string {
@@ -441,12 +447,44 @@ function season_for_night(string $day): string {
     if ($mday >= '07-01' && $mday < '09-01') return 'summer';
     return 'off';
 }
+
+// Ceske statni a ostatni svatky dle zakona 245/2000 Sb.
+// Vypocet Gregorianskych Velikonoc (Meeus/Jones/Butcher); bez zavislosti na easter_date() PHP.
+function czech_holiday_dates(int $year): array {
+    $fixed = ['01-01','05-01','05-08','07-05','07-06','09-28','10-28','11-17','12-24','12-25','12-26'];
+    $holidays = array_map(static fn(string $md): string => $year.'-'.$md, $fixed);
+    $a=$year%19; $b=intdiv($year,100); $c=$year%100; $d=intdiv($b,4);
+    $e=$b%4; $f=intdiv($b+8,25); $g=intdiv($b-$f+1,3);
+    $h=(19*$a+$b-$d-$g+15)%30; $i=intdiv($c,4); $k=$c%4;
+    $l=(32+2*$e+2*$i-$h-$k+700)%7;
+    $m=intdiv($a+11*$h+22*$l,451);
+    $month=intdiv($h+$l-7*$m+114,31);
+    $day=(($h+$l-7*$m+114)%31)+1;
+    $easter = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day), new DateTimeZone('UTC'));
+    $holidays[]=$easter->modify('-2 days')->format('Y-m-d'); // Velky patek
+    $holidays[]=$easter->modify('+1 day')->format('Y-m-d'); // Velikonocni pondeli
+    return $holidays;
+}
+function czech_holidays_in_stay(string $start,string $end): array {
+    $days = [];
+    // Pro svatecni priplatek se pocita i den odjezdu.
+    // Nejde o uctovani svatku po dnech: pri libovolnem poctu je priplatek pouze jednou.
+    foreach (range((int)substr($start,0,4),(int)substr($end,0,4)) as $year) {
+        foreach (czech_holiday_dates($year) as $holiday) {
+            if ($holiday >= $start && $holiday <= $end) $days[]=$holiday;
+        }
+    }
+    sort($days);
+    return array_values(array_unique($days));
+}
+
 function price_quote(array $d, string $start, string $end): array {
     $p = pricing_values($d);
     $nights = days_between($start, $end);
     // Silvestr 2026/2027: libovolny pobyt 1 az 5 noci v intervalu, stejna celkova cena.
     if ($start >= '2026-12-29' && $end <= '2027-01-03' && $nights >= 1 && $nights <= 5) {
         return ['nights' => $nights, 'min' => 1, 'total' => 40000,
+            'baseTotal' => 40000, 'holidaySurchargeApplied' => 0, 'holidayDates' => [],
             'label' => 'Silvestr 2026/2027 · pevná cena', 'type' => 'newyear2026'];
     }
     $seasons = [];
@@ -483,8 +521,16 @@ function price_quote(array $d, string $start, string $end): array {
             $total = $weeks * $p['summerWeek'] + $remaining * $p['extraNight'];
         }
     }
-    // Svátky a pobyty zasahující přes více sezón potvrzuje vždy provozovatel.
-    return ['nights' => $nights, 'min' => $minimum, 'total' => $total, 'label' => $label, 'type' => $type];
+    // Priplatek je za cely pobyt jen jednou, a pouze kdyz ma pobyt zakladni cenu.
+    // Silvestrovska pevna cena a ceny na vyzadani se timto nemeni.
+    $holidayDates = czech_holidays_in_stay($start,$end);
+    $baseTotal = $total;
+    $surcharge = $total !== null && $p['holidaySurchargeEnabled'] && count($holidayDates) > 0
+        ? $p['holidaySurcharge'] : 0;
+    if ($total !== null) $total += $surcharge;
+    return ['nights' => $nights, 'min' => $minimum, 'total' => $total,
+        'baseTotal'=>$baseTotal, 'holidaySurchargeApplied'=>$surcharge,
+        'holidayDates'=>$holidayDates, 'label' => $label, 'type' => $type];
 }
 // Bezpečná konfigurace SMTP je uložena MIMO public_html v souboru
 // .hlinenka-private/smtp-config.php (ne v GitHubu).
@@ -1946,6 +1992,13 @@ if ($action === 'pricing') {
         if ($price === false || $price < 1 || $price > 250000) err('Zkontrolujte cenu '.$key.'.');
         $newPrices[$key] = $price;
     }
+    $surcharge = filter_var($body['holidaySurcharge'] ?? null, FILTER_VALIDATE_INT);
+    if ($surcharge === false || $surcharge < 0 || $surcharge > 100000)
+        err('Sváteční příplatek musí být celé číslo od 0 do 100 000 Kč.');
+    if (!isset($body['holidaySurchargeEnabled']) || !is_bool($body['holidaySurchargeEnabled']))
+        err('Zkontrolujte zapnutí svátečního příplatku.');
+    $newPrices['holidaySurcharge'] = $surcharge;
+    $newPrices['holidaySurchargeEnabled'] = $body['holidaySurchargeEnabled'];
     data_store(function(array &$d, bool &$save) use ($newPrices) {
         $d['pricing'] = $newPrices;
         $save = true;
