@@ -102,6 +102,11 @@ export default function Pricing() {
           </ReserveButton>
         </div>
         <p className="pricing__terms-note">
+          Při pobytu zasahujícím do českého státního nebo ostatního svátku se může účtovat jednorázový sváteční příplatek.
+          Aktuální výši včetně konečné ceny uvidíte po výběru termínu v rezervačním kalendáři.
+          Pevná silvestrovská cena zůstává beze změny.
+        </p>
+        <p className="pricing__terms-note">
           Pobyt je bez domácích zvířat a všechny budovy včetně stodoly jsou nekuřácké.
           Před rezervací doporučujeme přečíst si <a href="/vseobecne-obchodni-podminky/">všeobecné obchodní a ubytovací podmínky</a>.
         </p>

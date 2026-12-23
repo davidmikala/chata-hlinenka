@@ -139,6 +139,17 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
       <label>Letní prázdniny, 4 noci (Kč)<input id="summerShort" type="number" min="1" max="250000" value="28000"></label>
       <label>Letní prázdniny, 5–7 nocí (Kč)<input id="summerWeek" type="number" min="1" max="250000" value="35000"></label>
     </div>
+    <div style="border-top:1px solid var(--line);margin-top:20px;padding-top:15px">
+      <h3>Sváteční příplatek</h3>
+      <label style="display:flex;align-items:center;gap:10px">
+        <input id="holidaySurchargeEnabled" type="checkbox" checked style="width:auto;margin:0">
+        Automaticky připočítat sváteční příplatek
+      </label>
+      <label style="margin-top:12px;max-width:320px">Příplatek jednou za celý pobyt (Kč)
+        <input id="holidaySurcharge" type="number" min="0" max="100000" step="1" value="2000">
+      </label>
+      <p class="muted">Příplatek se účtuje pouze jednou, pokud termín zasahuje do českého státního nebo ostatního svátku (včetně Velkého pátku a Velikonočního pondělí). Zohledňuje se i den odjezdu. Například 2.–6. 7. 2027: 28 000 + 2 000 = 30 000 Kč. Pevná silvestrovská cena se nemění.</p>
+    </div>
     <p class="muted">Změny cen se projeví pouze v nových poptávkách. Již uložené částky zůstanou zachovány.</p>
     <p><button id="saveRates" type="button">Uložit schválený ceník</button></p>
   </section>
@@ -298,9 +309,21 @@ async function refresh(){
           +'</div><div class="row"><button type="submit">Uložit údaje</button><button type="button" class="secondary" data-close-external>Zavřít</button></div>'
           +'<p role="status" class="muted" data-external-message></p></form>'
         : '';
+      const balanceDoc=ownDocs.find(doc=>doc.type==='balance');
+      const needsBalance=r.status==='approved' && !isFull && !!r.depositPaidAt
+        && !r.balancePaidAt && !ownDocs.some(doc=>doc.type==='final');
+      const balanceDue=(()=>{const d=new Date(r.start+'T12:00:00');d.setDate(d.getDate()-5);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')})();
+      const proposalHtml=needsBalance
+        ? '<div class="notice"><strong>Doplatek – návrh k vyřízení</strong>'
+            +'<p>Zbývající cena: '+money(Number(r.price||0)-Number(ownDocs.find(doc=>doc.type==='deposit')?.amount||r.depositAmountPaid||0))
+            +' · Splatnost na účet: '+pretty(balanceDoc?.due||balanceDue)+' (5 kalendářních dnů před příjezdem).</p>'
+            +(balanceDoc
+              ?'<p>Výzva k doplatku je vystavená. Zkontroluj ji a odešli tlačítkem u dokladu. E-mail neodejde automaticky.</p>'
+              :'<button class="secondary" data-act="issue-balance" data-id="'+escapeHtml(r.id)+'">Vystavit výzvu k doplatku (bez odeslání)</button>')+'</div>'
+        : '';
       const invoices=ownDocs.length?'<div class="invoice-list"><strong>Doklady k pobytu</strong>'+ownDocs.map(doc=>
         '<div class="row"><a target="_blank" rel="noopener noreferrer" href="/api/rezervace.php?action=invoice-view&amp;token='+escapeHtml(doc.token)+'">'+escapeHtml(doc.number)+'</a>'+
-        '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+'</span>'+
+        '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+(doc.type==='balance'?' · Splatnost '+pretty(doc.due||balanceDue):'')+'</span>'+
         '<button class="secondary" data-act="resend-invoice" data-id="'+escapeHtml(doc.id)+'" data-doc-type="'+escapeHtml(doc.type)+'">'+({deposit:'Odeslat zálohovou fakturu',full:'Odeslat fakturu za pobyt',balance:'Odeslat podklady k doplatku',final:'Odeslat vyúčtovací fakturu'})[doc.type]+'</button></div>').join('')+'</div>':'';
       return '<div class="record"><div class="top"><strong>'+escapeHtml(r.name)+'</strong><span class="status '+escapeHtml(r.status)+'">'+escapeHtml(status)+'</span></div>'+
        '<p><b>Vytvořeno:</b> '+escapeHtml(createdAt(r.createdAt))+'</p>'+ 
@@ -309,6 +332,7 @@ async function refresh(){
        '<p><b>Fakturační údaje:</b> '+escapeHtml(r.billingName||r.name)+' · '+escapeHtml(r.billingAddress||'Adresa dosud nevyplněna')+'</p>'+
        (r.source==='Web'?'<p><b>Upozornění e-mailem: '+(r.emailNoticeStatus==='accepted'?'Předáno poštovní službě (doručení neověřeno)':r.emailNoticeStatus==='failed'?'Odeslání selhalo':'Bez potvrzeného odeslání')+'</b></p>':'')+
        invoices+
+       proposalHtml+
        editExternal+
        '<div class="row">'+(r.status==='external_incomplete'?'<button data-act="prepare-deposit" data-id="'+escapeHtml(r.id)+'">Vystavit zálohovou fakturu 50 %</button><button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Doplnit údaje rezervace</button>':r.status==='pending'?'<button data-act="awaiting_deposit" data-full="'+(lastMinute?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(lastMinute?'Vystavit fakturu 100 %':'Vystavit zálohovou fakturu 50 %')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='awaiting_deposit'?'<button data-act="approved" data-full="'+(isFull?'1':'0')+'" data-id="'+escapeHtml(r.id)+'">'+(isFull?'Celá platba přijata – potvrdit':'Záloha přijata – potvrdit')+'</button><button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zamítnout</button>':r.status==='approved'?'<button class="danger" data-act="rejected" data-id="'+escapeHtml(r.id)+'">Zrušit termín</button>':'')+
        (r.status==='pending'&&r.externalCalendar&&ownDocs.length===0?'<button class="secondary" data-act="external-booking-complete" data-id="'+escapeHtml(r.id)+'">Upravit údaje rezervace</button>':'')+
@@ -321,6 +345,8 @@ async function refresh(){
     for (const [key, value] of Object.entries({offShort:20000, offWeek:28000, extraNight:5000, summerShort:28000, summerWeek:35000})) {
       byId(key).value=Number(d.pricing?.[key] ?? value);
     }
+    byId('holidaySurcharge').value=Number(d.pricing?.holidaySurcharge ?? 2000);
+    byId('holidaySurchargeEnabled').checked=d.pricing?.holidaySurchargeEnabled !== false;
   }catch(e){byId('login').classList.remove('hidden');byId('admin').classList.add('hidden');feedback(e.message,true);}
 }
 byId('externalBookings').onclick=e=>{
@@ -474,6 +500,7 @@ byId('records').onclick=async(e)=>{
     :'Opravdu nyní odeslat vybraný doklad hostovi e-mailem?'))return;
   if(act==='awaiting_deposit'&&!confirm(button.dataset.full==='1'?'Vystavit fakturu na 100 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.':'Vystavit zálohovou fakturu na 50 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.'))return;
   if(act==='approved'&&!confirm(button.dataset.full==='1'?'Je CELÁ cena pobytu skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený. E-mail nebude odeslán.':'Je 50% záloha skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený a uloží se doklad k doplatku. E-mail nebude odeslán.'))return;
+  if(act==='issue-balance'&&!confirm('Vystavit výzvu k doplatku se splatností 5 kalendářních dnů před nástupem? Doklad se pouze uloží; e-mail se neodešle.'))return;
   if(act==='record-balance'&&!confirm('Je zbývajících 50 % ceny skutečně připsáno na účet? Vystaví se vyúčtovací faktura, ale bez automatického odeslání.'))return;
   try{
     if(act==='retry'){
@@ -483,10 +510,11 @@ byId('records').onclick=async(e)=>{
       const d=await post('resend-invoice',{id});
       feedback(d.notified?'Doklad byl odeslán na e-mail hosta (předáno poštovní službě).':'E-mail se nepodařilo odeslat; ověřte SMTP nebo PDF knihovnu.',!d.notified);
     }else{
-      const d=await post(act==='delete'?'delete':act==='record-balance'?'record-balance':'decision',
-        act==='delete'||act==='record-balance'?{id}:{id,status:act});
-      if(act==='awaiting_deposit')feedback(d.message||'Faktura vystavena a uložena, bez odeslání e-mailu.');
-      else feedback(act==='approved'?(d.fullPayment?'Celá platba přijata, rezervace potvrzena. E-mail nebyl odeslán.':'Rezervace potvrzena a termín obsazený. Doklad k doplatku uložen, e-mail neodeslán.'):act==='record-balance'?'Doplatek zaevidován a vyúčtování uloženo. E-mail neodeslán.':'Změna uložena.');
+      const d=await post(act==='delete'?'delete':act==='record-balance'?'record-balance':act==='issue-balance'?'issue-balance':'decision',
+        ['delete','record-balance','issue-balance'].includes(act)?{id}:{id,status:act});
+      if(act==='issue-balance')feedback(d.message||'Výzva k doplatku vystavena bez odeslání e-mailu.');
+      else if(act==='awaiting_deposit')feedback(d.message||'Faktura vystavena a uložena, bez odeslání e-mailu.');
+      else feedback(act==='approved'?(d.fullPayment?'Celá platba přijata, rezervace potvrzena. E-mail nebyl odeslán.':'Rezervace potvrzena a termín obsazený. Návrh doplatku se zobrazí v rezervaci; vystavení a odeslání je ruční.'):act==='record-balance'?'Doplatek zaevidován a vyúčtování uloženo. E-mail neodeslán.':'Změna uložena.');
     }
     await refresh();
   }catch(err){feedback(err.message,true);}
@@ -505,6 +533,11 @@ byId('saveRates').onclick=async()=>{
   try{
     const prices=Object.fromEntries(['offShort','offWeek','extraNight','summerShort','summerWeek'].map(key=>[key, Number(byId(key).value)]));
     if (Object.values(prices).some(n => !Number.isInteger(n) || n < 1)) throw Error('Zkontrolujte ceny pobytů.');
+    const holidaySurcharge=Number(byId('holidaySurcharge').value);
+    if(!Number.isInteger(holidaySurcharge) || holidaySurcharge<0 || holidaySurcharge>100000)
+      throw Error('Zkontrolujte sváteční příplatek, povolené rozmezí 0–100 000 Kč.');
+    prices.holidaySurcharge=holidaySurcharge;
+    prices.holidaySurchargeEnabled=byId('holidaySurchargeEnabled').checked;
     await post('pricing',prices);
     feedback('Schválený ceník uložen. Nové poptávky se budou počítat podle těchto částek.');
     await refresh();

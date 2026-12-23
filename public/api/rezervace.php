@@ -432,6 +432,12 @@ function pricing_values(array $d): array {
             $defaults[$key] = $custom[$key];
         }
     }
+    $defaults['holidaySurcharge'] = isset($custom['holidaySurcharge']) && is_int($custom['holidaySurcharge'])
+        && $custom['holidaySurcharge'] >= 0 && $custom['holidaySurcharge'] <= 100000
+        ? $custom['holidaySurcharge'] : 2000;
+    $defaults['holidaySurchargeEnabled'] = isset($custom['holidaySurchargeEnabled'])
+        && is_bool($custom['holidaySurchargeEnabled'])
+        ? $custom['holidaySurchargeEnabled'] : true;
     return $defaults;
 }
 function season_for_night(string $day): string {
@@ -441,12 +447,44 @@ function season_for_night(string $day): string {
     if ($mday >= '07-01' && $mday < '09-01') return 'summer';
     return 'off';
 }
+
+// Ceske statni a ostatni svatky dle zakona 245/2000 Sb.
+// Vypocet Gregorianskych Velikonoc (Meeus/Jones/Butcher); bez zavislosti na easter_date() PHP.
+function czech_holiday_dates(int $year): array {
+    $fixed = ['01-01','05-01','05-08','07-05','07-06','09-28','10-28','11-17','12-24','12-25','12-26'];
+    $holidays = array_map(static fn(string $md): string => $year.'-'.$md, $fixed);
+    $a=$year%19; $b=intdiv($year,100); $c=$year%100; $d=intdiv($b,4);
+    $e=$b%4; $f=intdiv($b+8,25); $g=intdiv($b-$f+1,3);
+    $h=(19*$a+$b-$d-$g+15)%30; $i=intdiv($c,4); $k=$c%4;
+    $l=(32+2*$e+2*$i-$h-$k+700)%7;
+    $m=intdiv($a+11*$h+22*$l,451);
+    $month=intdiv($h+$l-7*$m+114,31);
+    $day=(($h+$l-7*$m+114)%31)+1;
+    $easter = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day), new DateTimeZone('UTC'));
+    $holidays[]=$easter->modify('-2 days')->format('Y-m-d'); // Velky patek
+    $holidays[]=$easter->modify('+1 day')->format('Y-m-d'); // Velikonocni pondeli
+    return $holidays;
+}
+function czech_holidays_in_stay(string $start,string $end): array {
+    $days = [];
+    // Pro svatecni priplatek se pocita i den odjezdu.
+    // Nejde o uctovani svatku po dnech: pri libovolnem poctu je priplatek pouze jednou.
+    foreach (range((int)substr($start,0,4),(int)substr($end,0,4)) as $year) {
+        foreach (czech_holiday_dates($year) as $holiday) {
+            if ($holiday >= $start && $holiday <= $end) $days[]=$holiday;
+        }
+    }
+    sort($days);
+    return array_values(array_unique($days));
+}
+
 function price_quote(array $d, string $start, string $end): array {
     $p = pricing_values($d);
     $nights = days_between($start, $end);
     // Silvestr 2026/2027: libovolny pobyt 1 az 5 noci v intervalu, stejna celkova cena.
     if ($start >= '2026-12-29' && $end <= '2027-01-03' && $nights >= 1 && $nights <= 5) {
         return ['nights' => $nights, 'min' => 1, 'total' => 40000,
+            'baseTotal' => 40000, 'holidaySurchargeApplied' => 0, 'holidayDates' => [],
             'label' => 'Silvestr 2026/2027 · pevná cena', 'type' => 'newyear2026'];
     }
     $seasons = [];
@@ -483,8 +521,16 @@ function price_quote(array $d, string $start, string $end): array {
             $total = $weeks * $p['summerWeek'] + $remaining * $p['extraNight'];
         }
     }
-    // Svátky a pobyty zasahující přes více sezón potvrzuje vždy provozovatel.
-    return ['nights' => $nights, 'min' => $minimum, 'total' => $total, 'label' => $label, 'type' => $type];
+    // Priplatek je za cely pobyt jen jednou, a pouze kdyz ma pobyt zakladni cenu.
+    // Silvestrovska pevna cena a ceny na vyzadani se timto nemeni.
+    $holidayDates = czech_holidays_in_stay($start,$end);
+    $baseTotal = $total;
+    $surcharge = $total !== null && $p['holidaySurchargeEnabled'] && count($holidayDates) > 0
+        ? $p['holidaySurcharge'] : 0;
+    if ($total !== null) $total += $surcharge;
+    return ['nights' => $nights, 'min' => $minimum, 'total' => $total,
+        'baseTotal'=>$baseTotal, 'holidaySurchargeApplied'=>$surcharge,
+        'holidayDates'=>$holidayDates, 'label' => $label, 'type' => $type];
 }
 // Bezpečná konfigurace SMTP je uložena MIMO public_html v souboru
 // .hlinenka-private/smtp-config.php (ne v GitHubu).
@@ -943,7 +989,8 @@ function create_invoice(array &$d, array $r, string $type, int $amountDue): arra
                 ? '2026001' : document_number($d, $type),
         'issued' => date('Y-m-d'),
         'due' => $type === 'deposit' ? date('Y-m-d', strtotime('+5 days'))
-             : ($type === 'full' ? date('Y-m-d') : null),
+             : ($type === 'full' ? date('Y-m-d')
+                 : ($type === 'balance' ? date('Y-m-d', strtotime((string)$r['start'].' -5 days')) : null)),
         'status' => $type === 'final' ? 'paid' : 'issued',
         'amount' => $amountDue,
         'total' => (int)$r['price'],
@@ -1679,11 +1726,14 @@ if ($action === 'resend-invoice') {
     $isAttached = in_array($inv['type'], ['deposit', 'full'], true);
     $subject = $inv['type'] === 'deposit' ? 'Zálohová faktura k pobytu – Chata Hliněnka'
         : ($inv['type'] === 'full' ? 'Faktura za celý pobyt – Chata Hliněnka'
-            : ($inv['type'] === 'balance' ? 'Podklady pro doplatek pobytu – Chata Hliněnka'
+            : ($inv['type'] === 'balance' ? 'Doplatek pobytu – splatnost 5 dnů před příjezdem – Chata Hliněnka'
                 : 'Vyúčtování pobytu – Chata Hliněnka'));
     $message = "Dobrý den,\n\nzasíláme vám doklad ".$inv['number']." k pobytu na Chatě Hliněnka ("
         .$inv['dateStart']." – ".$inv['dateEnd'].").\n\n"
         .($isAttached ? "PDF fakturu najdete v příloze tohoto e-mailu.\n" : '')
+        .(($inv['type'] ?? '') === 'balance'
+            ? "Zbývající část ceny pobytu uhraďte tak, aby byla připsána na účet nejpozději ".date_cz((string)($inv['due'] ?: date('Y-m-d',strtotime((string)$inv['dateStart'].' -5 days')))).".\n"
+            : '')
         ."Doklad si můžete znovu otevřít, vytisknout či uložit zde:\n".$link
         ."\n\nS pozdravem\nChata Hliněnka";
     $sent = $isAttached
@@ -1691,6 +1741,41 @@ if ($action === 'resend-invoice') {
         : send_mail_text((string)$inv['customerEmail'], $subject, $message, OWNER_MAIL);
     send_json(['ok'=>true,'notified'=>$sent]);
 }
+if ($action === 'issue-balance') {
+    require_admin();
+    $id=required_text($body['id'] ?? null,80,'ID');
+    $result=data_store(static function(array &$d,bool &$save) use ($id):array {
+        foreach ($d['records'] as &$r) {
+            if (($r['id'] ?? '') !== $id) continue;
+            if (($r['status'] ?? '') !== 'approved' || empty($r['depositPaidAt']))
+                return ['error'=>'Nejprve je nutné potvrdit přijetí zálohy.'];
+            if (invoice_record($d,$id,'full') || !empty($r['invoiceFullId']))
+                return ['error'=>'Tento pobyt má fakturu na 100 %; doplatek není potřeba.'];
+            if (!empty($r['balancePaidAt']) || invoice_record($d,$id,'final'))
+                return ['error'=>'Doplatek už byl uhrazen a vyúčtován.'];
+            if (invoice_record($d,$id,'balance'))
+                return ['error'=>'Výzva k doplatku již existuje; další nevystavujte.'];
+            $deposit=invoice_record($d,$id,'deposit');
+            if (!$deposit || ($deposit['status'] ?? '') !== 'paid')
+                return ['error'=>'Chybí evidovaná uhrazená záloha.'];
+            if (!filter_var(($r['email'] ?? ''),FILTER_VALIDATE_EMAIL))
+                return ['error'=>'U rezervace chybí platný e-mail hosta.'];
+            $amount=(int)($r['price'] ?? 0)-(int)$deposit['amount'];
+            if ($amount <= 0) return ['error'=>'U tohoto pobytu nezbývá kladný doplatek.'];
+            $inv=create_invoice($d,$r,'balance',$amount);
+            $r['invoiceBalanceId']=$inv['id'];
+            $r['updatedAt']=date(DATE_ATOM);
+            $save=true;
+            return ['invoice'=>$inv];
+        }
+        return ['error'=>'Rezervace nebyla nalezena.'];
+    });
+    if (isset($result['error'])) err($result['error'],409);
+    send_json(['ok'=>true,'invoice'=>$result['invoice']['number'],
+        'due'=>$result['invoice']['due'],
+        'message'=>'Výzva k doplatku byla vystavena a uložena. E-mail nebyl odeslán.']);
+}
+
 if ($action === 'record-balance') {
     $id = required_text($body['id'] ?? null, 80, 'ID');
     $result = data_store(function(array &$d, bool &$save) use ($id) {
@@ -1818,8 +1903,10 @@ if ($action === 'decision') {
                     // Celá částka byla zaplacena: bez druhé výzvy a bez duplicitní faktury.
                     $invoice = $full;
                 } else {
-                    $invoice = create_invoice($d, $r, 'balance', (int)$r['price']-(int)$deposit['amount']);
-                    $r['invoiceBalanceId'] = $invoice['id'];
+                    // Po zaplaceni zalohy pouze pripravit NAVRH doplatku v DM.
+                    // Samotny doklad vznikne az na explicitni kliknuti ubytovatele.
+                    $r['balanceProposalAt'] = date(DATE_ATOM);
+                    $r['balanceDue'] = date('Y-m-d', strtotime((string)$r['start'].' -5 days'));
                 }
             }
             if ($status === 'rejected') {
@@ -1946,6 +2033,13 @@ if ($action === 'pricing') {
         if ($price === false || $price < 1 || $price > 250000) err('Zkontrolujte cenu '.$key.'.');
         $newPrices[$key] = $price;
     }
+    $surcharge = filter_var($body['holidaySurcharge'] ?? null, FILTER_VALIDATE_INT);
+    if ($surcharge === false || $surcharge < 0 || $surcharge > 100000)
+        err('Sváteční příplatek musí být celé číslo od 0 do 100 000 Kč.');
+    if (!isset($body['holidaySurchargeEnabled']) || !is_bool($body['holidaySurchargeEnabled']))
+        err('Zkontrolujte zapnutí svátečního příplatku.');
+    $newPrices['holidaySurcharge'] = $surcharge;
+    $newPrices['holidaySurchargeEnabled'] = $body['holidaySurchargeEnabled'];
     data_store(function(array &$d, bool &$save) use ($newPrices) {
         $d['pricing'] = $newPrices;
         $save = true;
