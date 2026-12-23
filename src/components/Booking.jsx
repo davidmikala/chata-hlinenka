@@ -304,7 +304,7 @@ export default function Booking() {
                       <span>Včetně svátečního příplatku {currency(currentQuote.holidaySurchargeApplied)} za celý pobyt (základ {currency(currentQuote.baseTotal)}).</span>
                     )}
                     {currentQuote.nights < currentQuote.min && <span className="booking__invalid">Minimální délka pobytu: {currentQuote.min} nocí.</span>}
-                    <small>Cena dle schváleného ceníku za celý pobyt. Termín i konečnou cenu potvrdíme osobně. Cena pobytu nezahrnuje spotřebovanou elektrickou energii (7 Kč/kWh). Vratná kauce činí 5 000 Kč a není součástí ceny.</small>
+                    <small>Doplatek ceny ubytování je splatný nejpozději 5 kalendářních dnů před příjezdem. Cena dle schváleného ceníku za celý pobyt. Termín i konečnou cenu potvrdíme osobně. Cena pobytu nezahrnuje spotřebovanou elektrickou energii (7 Kč/kWh). Vratná kauce činí 5 000 Kč a není součástí ceny.</small>
                     {lastMinutePayment && <small><strong>Rezervace na poslední chvíli:</strong> Do příjezdu zbývá nejvýše 5 dní. Po odsouhlasení nabídky zašleme e-mailem fakturu na celou cenu pobytu (100 %) v příloze PDF. Termín potvrdíme po přijetí platby.</small>}
                   </>
                 ) : <span>Vyberte termín pro orientační kalkulaci pobytu.</span>}
