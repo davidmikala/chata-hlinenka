@@ -22,18 +22,16 @@ jobs:
           npm ci
           npm run build
           node scripts/test-holiday-pricing.mjs
-      - name: Pripravit pouze nutne soubory bez prepisu databaze a knihoven
+      - name: Pripravit PHP a frontend do samostatnych existujicich adresaru
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p holiday-deploy/api holiday-deploy/assets
-          cp dist/index.html holiday-deploy/index.html
-          cp dist/sprava-rezervaci.html holiday-deploy/sprava-rezervaci.html
-          cp dist/api/rezervace.php holiday-deploy/api/rezervace.php
-          cp dist/assets/index-*.js dist/assets/index-*.css holiday-deploy/assets/
-          test -s holiday-deploy/api/rezervace.php
-          test -s holiday-deploy/index.html
-      - name: Nahrat aktualizovane PHP a JS CSS pres Webglobe FTPS
+          mkdir -p holiday-api holiday-site/assets
+          cp dist/api/rezervace.php holiday-api/rezervace.php
+          cp dist/index.html holiday-site/index.html
+          cp dist/sprava-rezervaci.html holiday-site/sprava-rezervaci.html
+          cp dist/assets/index-*.js dist/assets/index-*.css holiday-site/assets/
+      - name: Publikovat PHP primo do existujici slozky api
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
           server: ${{ secrets.FTP_HOST }}
@@ -41,6 +39,17 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
-          local-dir: ./holiday-deploy/
+          local-dir: ./holiday-api/
+          server-dir: ./public_html/api/
+          state-name: .ftp-deploy-holiday-api-state.json
+      - name: Publikovat web a DM bez zasahu do PHP
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./holiday-site/
           server-dir: ./public_html/
-          state-name: .ftp-deploy-holiday-state.json
+          state-name: .ftp-deploy-holiday-site-state.json
