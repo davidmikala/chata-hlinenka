@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           mkdir -p holiday-deploy/api holiday-deploy/assets
           cp dist/index.html holiday-deploy/index.html
+          cp dist/sprava-rezervaci.html holiday-deploy/sprava-rezervaci.html
           cp dist/api/rezervace.php holiday-deploy/api/rezervace.php
           cp dist/assets/index-*.js dist/assets/index-*.css holiday-deploy/assets/
           test -s holiday-deploy/api/rezervace.php
