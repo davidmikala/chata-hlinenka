@@ -1,0 +1,36 @@
+name: Hlinenka - overeni svatecniho ceniku a doplatku
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/Booking.jsx'
+      - 'src/components/Pricing.jsx'
+      - 'src/components/Terms.jsx'
+      - 'public/api/rezervace.php'
+      - 'public/sprava-rezervaci.html'
+      - 'scripts/test-holiday-pricing.mjs'
+      - 'scripts/test-holiday-balance.sh'
+      - '.github/workflows/test-holiday-balance.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: PHP syntaxe
+        run: php -l public/api/rezervace.php
+      - name: Sestaveni webu
+        run: npm ci && npm run build
+      - name: Javascript administrace
+        run: |
+          python3 -c 'from pathlib import Path; s=Path("dist/sprava-rezervaci.html").read_text(); Path("/tmp/hlinenka-admin.mjs").write_text(s.split("<script>",1)[1].split("</script>",1)[0])'
+          node --check /tmp/hlinenka-admin.mjs
+      - name: Kalkulace verejneho webu
+        run: node scripts/test-holiday-pricing.mjs
+      - name: Serverove ceny a doplatek
+        run: bash scripts/test-holiday-balance.sh
