@@ -139,6 +139,17 @@ footer{padding:20px;text-align:center;color:#758175;font-size:12px}
       <label>Letní prázdniny, 4 noci (Kč)<input id="summerShort" type="number" min="1" max="250000" value="28000"></label>
       <label>Letní prázdniny, 5–7 nocí (Kč)<input id="summerWeek" type="number" min="1" max="250000" value="35000"></label>
     </div>
+    <div style="border-top:1px solid var(--line);margin-top:20px;padding-top:15px">
+      <h3>Sváteční příplatek</h3>
+      <label style="display:flex;align-items:center;gap:10px">
+        <input id="holidaySurchargeEnabled" type="checkbox" checked style="width:auto;margin:0">
+        Automaticky připočítat sváteční příplatek
+      </label>
+      <label style="margin-top:12px;max-width:320px">Příplatek jednou za celý pobyt (Kč)
+        <input id="holidaySurcharge" type="number" min="0" max="100000" step="1" value="2000">
+      </label>
+      <p class="muted">Příplatek se účtuje pouze jednou, pokud termín zasahuje do českého státního nebo ostatního svátku (včetně Velkého pátku a Velikonočního pondělí). Zohledňuje se i den odjezdu. Například 2.–6. 7. 2027: 28 000 + 2 000 = 30 000 Kč. Pevná silvestrovská cena se nemění.</p>
+    </div>
     <p class="muted">Změny cen se projeví pouze v nových poptávkách. Již uložené částky zůstanou zachovány.</p>
     <p><button id="saveRates" type="button">Uložit schválený ceník</button></p>
   </section>
@@ -321,6 +332,8 @@ async function refresh(){
     for (const [key, value] of Object.entries({offShort:20000, offWeek:28000, extraNight:5000, summerShort:28000, summerWeek:35000})) {
       byId(key).value=Number(d.pricing?.[key] ?? value);
     }
+    byId('holidaySurcharge').value=Number(d.pricing?.holidaySurcharge ?? 2000);
+    byId('holidaySurchargeEnabled').checked=d.pricing?.holidaySurchargeEnabled !== false;
   }catch(e){byId('login').classList.remove('hidden');byId('admin').classList.add('hidden');feedback(e.message,true);}
 }
 byId('externalBookings').onclick=e=>{
@@ -505,6 +518,11 @@ byId('saveRates').onclick=async()=>{
   try{
     const prices=Object.fromEntries(['offShort','offWeek','extraNight','summerShort','summerWeek'].map(key=>[key, Number(byId(key).value)]));
     if (Object.values(prices).some(n => !Number.isInteger(n) || n < 1)) throw Error('Zkontrolujte ceny pobytů.');
+    const holidaySurcharge=Number(byId('holidaySurcharge').value);
+    if(!Number.isInteger(holidaySurcharge) || holidaySurcharge<0 || holidaySurcharge>100000)
+      throw Error('Zkontrolujte sváteční příplatek, povolené rozmezí 0–100 000 Kč.');
+    prices.holidaySurcharge=holidaySurcharge;
+    prices.holidaySurchargeEnabled=byId('holidaySurchargeEnabled').checked;
     await post('pricing',prices);
     feedback('Schválený ceník uložen. Nové poptávky se budou počítat podle těchto částek.');
     await refresh();
