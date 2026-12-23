@@ -12,13 +12,39 @@ const dateDiff = (a, b) => (Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:0
 const currency = (n) => Number(n).toLocaleString('cs-CZ') + ' Kč';
 const WEEKDAYS = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
 
-const APPROVED_PRICING = { offShort: 20000, offWeek: 28000, extraNight: 5000, summerShort: 28000, summerWeek: 35000 };
+const APPROVED_PRICING = { offShort: 20000, offWeek: 28000, extraNight: 5000, summerShort: 28000, summerWeek: 35000, holidaySurcharge: 2000, holidaySurchargeEnabled: true };
 
 function seasonForNight(iso) {
   const md = iso.slice(5);
   if (md >= '12-22' || md < '01-03') return 'holiday';
   if (md >= '07-01' && md < '09-01') return 'summer';
   return 'off';
+}
+
+
+function czechHolidayDates(year) {
+  // Statni a ostatni svatky CR, vcetne pohyblivych Velikonoc.
+  const fixed = ['01-01','05-01','05-08','07-05','07-06','09-28','10-28','11-17','12-24','12-25','12-26'];
+  const result = fixed.map(md => year + '-' + md);
+  const a=year%19, b=Math.floor(year/100), c=year%100, d=Math.floor(b/4), e=b%4;
+  const f=Math.floor((b+8)/25), g=Math.floor((b-f+1)/3);
+  const h=(19*a+b-d-g+15)%30, i=Math.floor(c/4), k=c%4;
+  const l=(32+2*e+2*i-h-k+700)%7, m=Math.floor((a+11*h+22*l)/451);
+  const month=Math.floor((h+l-7*m+114)/31), day=(h+l-7*m+114)%31+1;
+  const easter=Date.UTC(year,month-1,day);
+  result.push(new Date(easter-2*86400000).toISOString().slice(0,10)); // Velky patek
+  result.push(new Date(easter+86400000).toISOString().slice(0,10)); // Velikonocni pondeli
+  return result;
+}
+function holidayDatesInStay(start,end) {
+  const holidays=[];
+  // Zahrnuty jsou den prijezdu i den odjezdu, priplatek ale vznikne pouze jednou.
+  for(let year=Number(start.slice(0,4));year<=Number(end.slice(0,4));year++){
+    for(const holiday of czechHolidayDates(year)){
+      if(holiday>=start&&holiday<=end)holidays.push(holiday);
+    }
+  }
+  return [...new Set(holidays)].sort();
 }
 
 // Balíčky podle schváleného ceníku. Nezobrazovat ceny za jednotlivé dny.
@@ -29,7 +55,7 @@ function quote(pricing, start, end) {
   if (!Number.isInteger(nights) || nights < 1 || nights > 60) return null;
   // Silvestr 2026/2027: pevna cena za libovolnych 1 az 5 noci v ramci terminu.
   if (start >= '2026-12-29' && end <= '2027-01-03') {
-    return { nights, min: 1, total: 40000, type: 'newyear2026', label: 'Silvestr 2026/2027 · pevná cena' };
+    return { nights, min: 1, total: 40000, baseTotal: 40000, holidaySurchargeApplied: 0, holidayDates: [], type: 'newyear2026', label: 'Silvestr 2026/2027 · pevná cena' };
   }
   const p = { ...APPROVED_PRICING, ...pricing };
   const seasons = new Set();
@@ -63,7 +89,12 @@ function quote(pricing, start, end) {
       total = weeks * p.summerWeek + rest * p.extraNight;
     }
   }
-  return { nights, min, total, type, label };
+  const baseTotal = total;
+  const holidayDates = holidayDatesInStay(start, end);
+  const holidaySurchargeApplied = total !== null && p.holidaySurchargeEnabled && holidayDates.length
+    ? Number(p.holidaySurcharge) : 0;
+  if(total!==null) total += holidaySurchargeApplied;
+  return { nights, min, total, baseTotal, holidaySurchargeApplied, holidayDates, type, label };
 }
 
 function Month({ offset, fromMonth, today, occupied, start, end, onPick, verified }) {
@@ -269,6 +300,9 @@ export default function Booking() {
                   <>
                     <span>{currentQuote.label} · {dateCZ(start)} – {dateCZ(end)} · {currentQuote.nights} nocí</span>
                     <strong>{currentQuote.total !== null ? currency(currentQuote.total) : 'Cena na vyžádání'}</strong>
+                    {currentQuote.holidaySurchargeApplied > 0 && (
+                      <span>Včetně svátečního příplatku {currency(currentQuote.holidaySurchargeApplied)} za celý pobyt (základ {currency(currentQuote.baseTotal)}).</span>
+                    )}
                     {currentQuote.nights < currentQuote.min && <span className="booking__invalid">Minimální délka pobytu: {currentQuote.min} nocí.</span>}
                     <small>Cena dle schváleného ceníku za celý pobyt. Termín i konečnou cenu potvrdíme osobně. Cena pobytu nezahrnuje spotřebovanou elektrickou energii (7 Kč/kWh). Vratná kauce činí 5 000 Kč a není součástí ceny.</small>
                     {lastMinutePayment && <small><strong>Rezervace na poslední chvíli:</strong> Do příjezdu zbývá nejvýše 5 dní. Po odsouhlasení nabídky zašleme e-mailem fakturu na celou cenu pobytu (100 %) v příloze PDF. Termín potvrdíme po přijetí platby.</small>}
