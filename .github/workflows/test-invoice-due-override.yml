@@ -1,0 +1,31 @@
+name: Hlinenka - vyjimka splatnosti a kopie faktur
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/api/rezervace.php'
+      - 'public/sprava-rezervaci.html'
+      - 'scripts/test-invoice-due-override.sh'
+      - '.github/workflows/test-invoice-due-override.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Zkontrolovat PHP syntax a sestavit web
+        run: |
+          php -l public/api/rezervace.php
+          npm ci
+          npm run build
+      - name: Zkontrolovat javascript spravy
+        run: |
+          python3 -c 'from pathlib import Path; s=Path("dist/sprava-rezervaci.html").read_text(); Path("/tmp/hlinenka-admin.mjs").write_text(s.split("<script>",1)[1].split("</script>",1)[0])'
+          node --check /tmp/hlinenka-admin.mjs
+      - name: Test vyjimky a kopie dokladu
+        run: bash scripts/test-invoice-due-override.sh
