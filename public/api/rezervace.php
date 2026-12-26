@@ -1726,7 +1726,7 @@ if ($action === 'resend-invoice') {
     $isAttached = in_array($inv['type'], ['deposit', 'full'], true);
     $subject = $inv['type'] === 'deposit' ? 'Zálohová faktura k pobytu – Chata Hliněnka'
         : ($inv['type'] === 'full' ? 'Faktura za celý pobyt – Chata Hliněnka'
-            : ($inv['type'] === 'balance' ? 'Doplatek pobytu – splatnost 5 dnů před příjezdem – Chata Hliněnka'
+            : ($inv['type'] === 'balance' ? 'Výzva k doplatku pobytu – Chata Hliněnka'
                 : 'Vyúčtování pobytu – Chata Hliněnka'));
     $message = "Dobrý den,\n\nzasíláme vám doklad ".$inv['number']." k pobytu na Chatě Hliněnka ("
         .$inv['dateStart']." – ".$inv['dateEnd'].").\n\n"
@@ -1736,11 +1736,42 @@ if ($action === 'resend-invoice') {
             : '')
         ."Doklad si můžete znovu otevřít, vytisknout či uložit zde:\n".$link
         ."\n\nS pozdravem\nChata Hliněnka";
+    // SMTP i PHP-mail odeslou jednu zpravu se skutecnou kopii (Cc)
+    // na OWNER_MAIL=david@mikala.cz vcetne stejne prilohy/odkazu.
     $sent = $isAttached
         ? send_invoice_pdf($inv, $subject, $message)
         : send_mail_text((string)$inv['customerEmail'], $subject, $message, OWNER_MAIL);
     send_json(['ok'=>true,'notified'=>$sent]);
 }
+if ($action === 'update-invoice-due') {
+    require_admin();
+    $id=required_text($body['id'] ?? null,80,'ID dokladu');
+    $due=(string)($body['due'] ?? '');
+    if (!valid_day($due)) err('Zadejte platné datum splatnosti.');
+    $result=data_store(static function(array &$d,bool &$save) use ($id,$due):array {
+        foreach ($d['invoices'] ?? [] as &$inv) {
+            if (($inv['id'] ?? '') !== $id) continue;
+            if (($inv['type'] ?? '') !== 'balance')
+                return ['error'=>'Výjimku splatnosti lze v této funkci upravit pouze u výzvy k doplatku.'];
+            if (($inv['status'] ?? '') !== 'issued')
+                return ['error'=>'U zaplaceného nebo zrušeného dokladu splatnost nelze měnit.'];
+            $arrival=(string)($inv['dateStart'] ?? '');
+            $issue=(string)($inv['issued'] ?? '');
+            if (!valid_day($arrival) || !valid_day($issue) || $due < $issue || $due > $arrival)
+                return ['error'=>'Splatnost musí být od dne vystavení dokladu nejpozději do dne příjezdu.'];
+            $previous=$inv['due'] ?? null;
+            $inv['due']=$due;
+            $inv['dueOverrideAt']=date(DATE_ATOM);
+            $inv['dueOverridePrevious']=$previous;
+            $save=true;
+            return ['due'=>$due, 'number'=>$inv['number']];
+        }
+        return ['error'=>'Doklad nenalezen.'];
+    });
+    if (isset($result['error'])) err($result['error'],409);
+    send_json(['ok'=>true]+$result);
+}
+
 if ($action === 'issue-balance') {
     require_admin();
     $id=required_text($body['id'] ?? null,80,'ID');
@@ -1763,6 +1794,17 @@ if ($action === 'issue-balance') {
             $amount=(int)($r['price'] ?? 0)-(int)$deposit['amount'];
             if ($amount <= 0) return ['error'=>'U tohoto pobytu nezbývá kladný doplatek.'];
             $inv=create_invoice($d,$r,'balance',$amount);
+            // Jednorazove schvalena vyjimka pro Filipa Penicku, 30.12.2026–2.1.2027.
+            // Ostatni pobyty: pevne pravidlo splatnosti 5 kalendarnich dnu pred prijezdem.
+            if (mb_strtolower(trim((string)($r['name'] ?? '')), 'UTF-8') === 'filip pěnička'
+                && ($r['start'] ?? '') === '2026-12-30'
+                && ($r['end'] ?? '') === '2027-01-02') {
+                $inv['due'] = '2026-12-28';
+                foreach ($d['invoices'] as &$savedInv) {
+                    if ($savedInv['id'] === $inv['id']) { $savedInv['due'] = $inv['due']; break; }
+                }
+                unset($savedInv);
+            }
             $r['invoiceBalanceId']=$inv['id'];
             $r['updatedAt']=date(DATE_ATOM);
             $save=true;
