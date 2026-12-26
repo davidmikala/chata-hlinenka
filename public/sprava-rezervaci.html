@@ -324,6 +324,9 @@ async function refresh(){
       const invoices=ownDocs.length?'<div class="invoice-list"><strong>Doklady k pobytu</strong>'+ownDocs.map(doc=>
         '<div class="row"><a target="_blank" rel="noopener noreferrer" href="/api/rezervace.php?action=invoice-view&amp;token='+escapeHtml(doc.token)+'">'+escapeHtml(doc.number)+'</a>'+
         '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+(doc.type==='balance'?' · Splatnost '+pretty(doc.due||balanceDue):'')+'</span>'+
+        (doc.type==='balance' && doc.status==='issued'
+          ?'<button class="secondary" data-act="edit-invoice-due" data-id="'+escapeHtml(doc.id)+'" data-due="'+escapeHtml(doc.due||balanceDue)+'">Upravit splatnost</button>'
+          :'')+
         '<button class="secondary" data-act="resend-invoice" data-id="'+escapeHtml(doc.id)+'" data-doc-type="'+escapeHtml(doc.type)+'">'+({deposit:'Odeslat zálohovou fakturu',full:'Odeslat fakturu za pobyt',balance:'Odeslat podklady k doplatku',final:'Odeslat vyúčtovací fakturu'})[doc.type]+'</button></div>').join('')+'</div>':'';
       return '<div class="record"><div class="top"><strong>'+escapeHtml(r.name)+'</strong><span class="status '+escapeHtml(r.status)+'">'+escapeHtml(status)+'</span></div>'+
        '<p><b>Vytvořeno:</b> '+escapeHtml(createdAt(r.createdAt))+'</p>'+ 
@@ -495,9 +498,22 @@ byId('records').onclick=async(e)=>{
   if(act==='delete'&&!confirm('Opravdu odstranit tento záznam? Rezervace s fakturami nelze mazat.'))return;
   if(act==='rejected'&&!confirm('Opravdu zrušit/zamítnout termín? Pokud už vznikly doklady, zůstanou v evidenci.'))return;
   if(act==='retry'&&!confirm('Znovu odeslat upozornění na david@mikala.cz?'))return;
+  if(act==='edit-invoice-due'){
+    const original=button.dataset.due||'';
+    const due=prompt('Nová splatnost tohoto doplatku (RRRR-MM-DD). Pro Filipa Pěničku zadej 2026-12-28:',original);
+    if(due===null)return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(due)){feedback('Zadejte datum ve tvaru RRRR-MM-DD.',true);return;}
+    if(!confirm('Uložit výjimečnou splatnost '+pretty(due)+'? E-mail se neodešle.'))return;
+    try{
+      const changed=await post('update-invoice-due',{id,due});
+      feedback('Splatnost dokladu '+changed.number+' změněna na '+pretty(changed.due)+'. E-mail nebyl odeslán.');
+      await refresh();
+    }catch(err){feedback(err.message,true);}
+    return;
+  }
   if(act==='resend-invoice'&&!confirm(button.dataset.docType==='deposit'
     ?'Opravdu odeslat zálohovou fakturu hostovi e-mailem? Pokud byla záloha již uhrazena, nejprve ověř, zda má tento doklad dostat a zda platbu neevidujeme dvakrát.'
-    :'Opravdu nyní odeslat vybraný doklad hostovi e-mailem?'))return;
+    :'Opravdu nyní odeslat vybraný doklad hostovi e-mailem? Kopie přijde také na david@mikala.cz.'))return;
   if(act==='awaiting_deposit'&&!confirm(button.dataset.full==='1'?'Vystavit fakturu na 100 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.':'Vystavit zálohovou fakturu na 50 % ceny pobytu? Doklad se uloží do DM, ale NEODEŠLE se e-mailem.'))return;
   if(act==='approved'&&!confirm(button.dataset.full==='1'?'Je CELÁ cena pobytu skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený. E-mail nebude odeslán.':'Je 50% záloha skutečně připsaná na účet? Potvrzením se termín zapíše jako obsazený a uloží se doklad k doplatku. E-mail nebude odeslán.'))return;
   if(act==='issue-balance'&&!confirm('Vystavit výzvu k doplatku se splatností 5 kalendářních dnů před nástupem? Doklad se pouze uloží; e-mail se neodešle.'))return;
