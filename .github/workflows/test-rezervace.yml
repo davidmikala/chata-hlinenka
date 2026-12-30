@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           base='http://127.0.0.1:8765/api/rezervace.php'
-          curl -fsS "$base?action=calendar" | jq -e '.pricing.offShort == 20000 and .pricing.offWeek == 28000 and .pricing.extraNight == 5000 and .pricing.summerShort == 28000 and .pricing.summerWeek == 35000'
+          curl -fsS "$base?action=calendar" | jq -e '.pricing.offShort == 20000 and .pricing.offWeek == 28000 and .pricing.extraNight == 5000 and .pricing.summerShort == 25000 and .pricing.summerThree == 20000 and .pricing.summerWeek == 32000'
           check_price() {
             local start="$1" end="$2" price="$3" min="$4"
             curl -fsS "$base?action=quote&start=$start&end=$end" |
@@ -71,15 +71,16 @@ jobs:
           check_price 2027-04-09 2027-04-14 28000 2
           check_price 2027-04-09 2027-04-16 28000 2
           check_price 2027-04-09 2027-04-10 null 2
-          check_price 2027-07-02 2027-07-06 30000 4
+          check_price 2027-07-02 2027-07-06 null 3
+          check_price 2027-07-07 2027-07-10 20000 3
           check_price 2027-03-26 2027-03-29 22000 2
           check_price 2027-03-29 2027-03-31 22000 2
           check_price 2027-05-10 2027-05-12 20000 2
-          check_price 2027-07-03 2027-07-07 30000 4
-          check_price 2027-07-03 2027-07-08 37000 4
-          check_price 2027-07-03 2027-07-09 37000 4
-          check_price 2027-07-03 2027-07-10 37000 4
-          check_price 2027-07-03 2027-07-06 null 4
+          check_price 2027-07-03 2027-07-07 27000 3
+          check_price 2027-07-03 2027-07-08 null 3
+          check_price 2027-07-03 2027-07-09 null 3
+          check_price 2027-07-03 2027-07-10 34000 3
+          check_price 2027-07-03 2027-07-06 null 3
           check_price 2027-12-24 2027-12-27 null 2
           check_price 2027-06-30 2027-07-07 null 4
           # Silvestr 29.12.2026–3.1.2027: libovolnych 1–5 noci za 40 000 Kc.
