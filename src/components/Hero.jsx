@@ -1,38 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import heroImg from '../assets/photos/chata-ohniste.webp';
-import christmasOfferImg from '../assets/photos/volne-vanoce-2026.jpg';
 import { ReserveButton, ScrollCue } from './ui.jsx';
 import './Hero.css';
 
 export default function Hero() {
   const bgRef = useRef(null);
-  const [christmasAvailable, setNewYearAvailable] = useState(false);
-
-  // Upozornění na volné Vánoce zobrazujeme pouze tehdy, pokud kalendář
-  // potvrdí, že v období 22.12.2026–26.12.2026 není žádný obsazený termín.
-  // Poptávky čekající na zálohu neblokují termín (dle VOP).
-  useEffect(() => {
-    let active = true;
-    const refreshAvailability = async () => {
-      try {
-        const response = await fetch('/api/rezervace.php?action=calendar', { cache: 'no-store' });
-        if (!response.ok) return;
-        const data = await response.json();
-        if (!data.ok || !Array.isArray(data.occupied)) return;
-        const noConflict = data.occupied.every((period) =>
-          '2026-12-22' >= period.end || '2026-12-26' <= period.start
-        );
-        if (active) setNewYearAvailable(noConflict);
-      } catch {
-        if (active) setNewYearAvailable(false);
-      }
-    };
-    refreshAvailability();
-    const onFocus = () => refreshAvailability();
-    window.addEventListener('focus', onFocus);
-    return () => { active = false; window.removeEventListener('focus', onFocus); };
-  }, []);
-
   // jemný parallax pozadí
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -95,11 +67,6 @@ export default function Hero() {
             <path d="M58 11C65 14 72 12 77 6C70 1 63 4 58 11Z" fill="currentColor"/>
           </svg>
         </div>
-        {christmasAvailable && (
-          <a className="hero__announcement hero__announcement--christmas" style={{ '--d': '1100ms' }} href="#rezervace" aria-label="Volné Vánoce 22. až 26. prosince 2026, vybrat termín pobytu">
-            <img src={christmasOfferImg} alt="Volné Vánoce 22.–26. 12. 2026 – Chata Hliněnka" loading="eager" />
-          </a>
-        )}
       </div>
 
       <div className="hero__cue hero-in" style={{ '--d': '1000ms' }}>
