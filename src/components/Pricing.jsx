@@ -25,8 +25,12 @@ const SEASONS = [
     text: 'Letní rána, lesní stezky a dlouhé večery na terase.',
     img: summerImg,
     alt: 'Chata Hliněnka s terasou a posezením venku',
-    prices: [{ label: 'Týdenní pobyt', value: '35 000 Kč' }],
-    hint: 'Červenec a srpen',
+    prices: [
+      { label: 'Sobota–středa (4 noci)', value: '25 000 Kč' },
+      { label: 'Středa–sobota (3 noci)', value: '20 000 Kč' },
+      { label: 'Sobota–sobota (7 nocí)', value: '32 000 Kč' },
+    ],
+    hint: 'Nově i kratší pobyty! Zachováváme pravidelné sobotní turnusy.',
   },
   {
     num: '03',
