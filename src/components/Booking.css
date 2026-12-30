@@ -181,3 +181,25 @@
 .booking__terms-note a {color:#244c38;text-decoration:underline;text-underline-offset:3px;font-weight:700}
 
 .booking__guest-total { align-self: end; padding: 12px; color: #41594a; font-size: 13px; }
+
+/* Letni turnusy: jasne vysvetleni pred vyberem terminu. */
+.booking__summer-notice {
+  display: grid;
+  gap: 7px;
+  max-width: 700px;
+  margin: 22px auto 0;
+  padding: 18px 24px;
+  border: 1px solid rgba(202,160,79,.65);
+  border-radius: 14px;
+  background: rgba(242,232,206,.13);
+  text-align: center;
+}
+.booking__summer-notice strong {
+  font-size: clamp(17px,2vw,22px);
+}
+.booking__summer-notice span {
+  font-weight: 700;
+}
+.booking__summer-notice small {
+  line-height: 1.5;
+}
