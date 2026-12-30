@@ -427,11 +427,14 @@ function pricing_values(array $d): array {
     $defaults = ['offShort' => 20000, 'offWeek' => 28000, 'extraNight' => 5000, 'summerShort' => 25000, 'summerThree' => 20000, 'summerWeek' => 32000];
     $custom = $d['pricing'] ?? [];
     if (!is_array($custom)) return $defaults;
+    // Prevod jednorazove ze stareho ceniku, ktery ukladal 4 noci 28000
+    // a 5 az 7 noci 35000; nove ulozene volby uz neprepisovat.
+    $legacySummer = !isset($custom['summerThree'])
+        && ($custom['summerShort'] ?? null) === 28000
+        && ($custom['summerWeek'] ?? null) === 35000;
     foreach ($defaults as $key => $value) {
         if (isset($custom[$key]) && is_int($custom[$key]) && $custom[$key] > 0) {
-            // Pri prechodu na nove turnusy prevest puvodni schvaleny letni cenik.
-            if ($key === 'summerShort' && $custom[$key] === 28000) continue;
-            if ($key === 'summerWeek' && $custom[$key] === 35000) continue;
+            if ($legacySummer && ($key === 'summerShort' || $key === 'summerWeek')) continue;
             $defaults[$key] = $custom[$key];
         }
     }
