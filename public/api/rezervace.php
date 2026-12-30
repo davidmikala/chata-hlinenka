@@ -424,11 +424,14 @@ function external_transfer_conflict(array $d, string $start, string $end, string
 // Schválený ceník za celou chatu – balíčky pobytů, nikoli cena za každý den.
 // Staré orientační denní sazby z prototypu se pro výpočet nepoužívají.
 function pricing_values(array $d): array {
-    $defaults = ['offShort' => 20000, 'offWeek' => 28000, 'extraNight' => 5000, 'summerShort' => 28000, 'summerWeek' => 35000];
+    $defaults = ['offShort' => 20000, 'offWeek' => 28000, 'extraNight' => 5000, 'summerShort' => 25000, 'summerThree' => 20000, 'summerWeek' => 32000];
     $custom = $d['pricing'] ?? [];
     if (!is_array($custom)) return $defaults;
     foreach ($defaults as $key => $value) {
         if (isset($custom[$key]) && is_int($custom[$key]) && $custom[$key] > 0) {
+            // Pri prechodu na nove turnusy prevest puvodni schvaleny letni cenik.
+            if ($key === 'summerShort' && $custom[$key] === 28000) continue;
+            if ($key === 'summerWeek' && $custom[$key] === 35000) continue;
             $defaults[$key] = $custom[$key];
         }
     }
@@ -478,6 +481,14 @@ function czech_holidays_in_stay(string $start,string $end): array {
     return array_values(array_unique($days));
 }
 
+function summer_turnus(string $start,string $end,int $nights): ?string {
+    $arrive=(int)gmdate('w',strtotime($start.' 12:00:00 UTC'));
+    $leave=(int)gmdate('w',strtotime($end.' 12:00:00 UTC'));
+    if ($nights === 4 && $arrive === 6 && $leave === 3) return 'summerShort';
+    if ($nights === 3 && $arrive === 3 && $leave === 6) return 'summerThree';
+    if ($nights === 7 && $arrive === 6 && $leave === 6) return 'summerWeek';
+    return null;
+}
 function price_quote(array $d, string $start, string $end): array {
     $p = pricing_values($d);
     $nights = days_between($start, $end);
@@ -493,7 +504,7 @@ function price_quote(array $d, string $start, string $end): array {
         $seasons[season_for_night($day)] = true;
     }
     $type = count($seasons) === 1 ? array_key_first($seasons) : 'mixed';
-    $minimum = $type === 'summer' || isset($seasons['summer']) ? 4 : 2;
+    $minimum = $type === 'summer' || isset($seasons['summer']) ? 3 : 2;
     $total = null;
     $label = match ($type) {
         'off' => 'Mimo sezónu',
@@ -511,15 +522,9 @@ function price_quote(array $d, string $start, string $end): array {
             $total = $weeks * $p['offWeek'] + min($p['offWeek'], $remaining * $p['extraNight']);
         }
     } elseif ($nights >= $minimum && $type === 'summer') {
-        if ($nights === 4) {
-            $total = $p['summerShort'];
-        } elseif ($nights <= 7) {
-            $total = $p['summerWeek'];
-        } else {
-            $weeks = intdiv($nights, 7);
-            $remaining = $nights % 7;
-            $total = $weeks * $p['summerWeek'] + $remaining * $p['extraNight'];
-        }
+        $turnus=summer_turnus($start,$end,$nights);
+        if ($turnus !== null) $total=$p[$turnus];
+        // Mimo povolene turnusy zustava cena na individualni poptavku.
     }
     // Priplatek je za cely pobyt jen jednou, a pouze kdyz ma pobyt zakladni cenu.
     // Silvestrovska pevna cena a ceny na vyzadani se timto nemeni.
@@ -2070,7 +2075,7 @@ if ($action === 'delete') {
 }
 if ($action === 'pricing') {
     $newPrices = [];
-    foreach (['offShort', 'offWeek', 'extraNight', 'summerShort', 'summerWeek'] as $key) {
+    foreach (['offShort', 'offWeek', 'extraNight', 'summerShort', 'summerThree', 'summerWeek'] as $key) {
         $price = filter_var($body[$key] ?? null, FILTER_VALIDATE_INT);
         if ($price === false || $price < 1 || $price > 250000) err('Zkontrolujte cenu '.$key.'.');
         $newPrices[$key] = $price;
