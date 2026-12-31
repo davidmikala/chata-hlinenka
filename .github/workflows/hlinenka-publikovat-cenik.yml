@@ -1,4 +1,4 @@
-name: Hlinenka - zverejneni svatku a pravidel doplatku
+name: Hlinenka - zverejneni oprav API a DM
 on:
   push:
     branches: [main]
@@ -22,6 +22,7 @@ jobs:
           npm ci
           npm run build
           node scripts/test-holiday-pricing.mjs
+          bash scripts/test-invoice-number-fix.sh
       - name: Pripravit PHP a frontend do samostatnych existujicich adresaru
         shell: bash
         run: |
@@ -42,6 +43,7 @@ jobs:
           local-dir: ./holiday-api/
           server-dir: ./public_html/api/
           state-name: .ftp-deploy-holiday-api-state.json
+          dangerous-clean-slate: false
       - name: Publikovat web a DM bez zasahu do PHP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
