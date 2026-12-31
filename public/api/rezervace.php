@@ -701,7 +701,7 @@ function send_mail_pdf_attachment(
 ): bool {
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)
         || ($replyTo !== null && !filter_var($replyTo, FILTER_VALIDATE_EMAIL))
-        || !preg_match('/^(?:[A-Z][0-9]{4}-[0-9]{4}|[0-9]{7})\\.pdf$/D', $fileName)
+        || !preg_match('/^(?:[A-Z][0-9]{4}-[0-9]{4}|[0-9]{7,8})\\.pdf$/D', $fileName)
         || !str_starts_with($pdfBytes, '%PDF-')) return false;
     $boundary = 'hlinenka_pdf_'.bin2hex(random_bytes(12));
     $body = '--'.$boundary."\r\n"
@@ -966,13 +966,36 @@ function private_documents(array $d): array {
 }
 function document_number(array &$d, string $type): string {
     $prefixes = ['deposit' => 'Z', 'balance' => 'D', 'final' => 'F', 'full' => 'F'];
-    if (!isset($prefixes[$type])) throw new LogicException('Neplatny druh dokladu');
+    if (!isset($prefixes[$type])) throw new LogicException('Neplatný druh dokladu');
     $year = date('Y');
     $key = $year.'-'.($type === 'full' ? 'final' : $type);
     $d['invoiceSequences'] ??= [];
-    $seq = (int)($d['invoiceSequences'][$key] ?? 0) + 1;
-    $d['invoiceSequences'][$key] = $seq;
-    return $prefixes[$type].$year.'-'.str_pad((string)$seq, 4, '0', STR_PAD_LEFT);
+    $max=(int)($d['invoiceSequences'][$key] ?? 0);
+    $used=[];
+    // Zohlednit vsechny skutecne ulozene doklady, vcetne zrusenych,
+    // a drive vystavene ruzne formaty prvni zalohove faktury.
+    foreach ($d['invoices'] ?? [] as $inv) {
+        $number=(string)($inv['number'] ?? '');
+        $used[$number]=true;
+        if ($type === 'deposit') {
+            if (preg_match('/^'.preg_quote($year,'/').'([0-9]{3,4})$/D',$number,$m))
+                $max=max($max,(int)$m[1]);
+            if (preg_match('/^Z'.preg_quote($year,'/').'-([0-9]{4})$/D',$number,$m))
+                $max=max($max,(int)$m[1]);
+        } else {
+            if (preg_match('/^'.preg_quote($prefixes[$type],'/').preg_quote($year,'/').'-([0-9]{4})$/D',$number,$m))
+                $max=max($max,(int)$m[1]);
+        }
+    }
+    do {
+        $max++;
+        if ($max > 9999) throw new LogicException('Číselná řada dokladů je vyčerpána.');
+        $number=$type === 'deposit'
+            ? $year.str_pad((string)$max,4,'0',STR_PAD_LEFT)
+            : $prefixes[$type].$year.'-'.str_pad((string)$max,4,'0',STR_PAD_LEFT);
+    } while (isset($used[$number]));
+    $d['invoiceSequences'][$key]=$max;
+    return $number;
 }
 function create_invoice(array &$d, array $r, string $type, int $amountDue): array {
     $settings = billing_settings($d);
@@ -982,11 +1005,7 @@ function create_invoice(array &$d, array $r, string $type, int $amountDue): arra
         'token' => bin2hex(random_bytes(24)),
         'reservationId' => $r['id'],
         'type' => $type,
-        'number' => ($type === 'deposit'
-            && mb_strtolower(trim((string)($r['name'] ?? '')), 'UTF-8') === 'filip pěnička'
-            && ($r['start'] ?? '') === '2026-12-30'
-            && ($r['end'] ?? '') === '2027-01-02')
-                ? '2026001' : document_number($d, $type),
+        'number' => document_number($d, $type),
         'issued' => date('Y-m-d'),
         'due' => $type === 'deposit' ? date('Y-m-d', strtotime('+5 days'))
              : ($type === 'full' ? date('Y-m-d')
@@ -1743,6 +1762,49 @@ if ($action === 'resend-invoice') {
         : send_mail_text((string)$inv['customerEmail'], $subject, $message, OWNER_MAIL);
     send_json(['ok'=>true,'notified'=>$sent]);
 }
+if ($action === 'correct-ruckova-deposit-number') {
+    require_admin();
+    $id=required_text($body['id'] ?? null,80,'ID dokladu');
+    $result=data_store(static function(array &$d,bool &$save) use ($id):array {
+        foreach ($d['invoices'] ?? [] as &$inv) {
+            if (($inv['id'] ?? '') !== $id) continue;
+            $name=mb_strtolower(trim((string)($inv['customerName'] ?? '')),'UTF-8');
+            if ($name !== 'pavlína ručková' || ($inv['type'] ?? '') !== 'deposit')
+                return ['error'=>'Oprava je určena pouze pro zálohovou fakturu Pavlíny Ručkové.'];
+            if (($inv['number'] ?? '') !== '20260001')
+                return ['error'=>'Doklad nemá očekávané chybné číslo 20260001.'];
+            if (($inv['status'] ?? '') !== 'issued' || !empty($inv['paidAt']))
+                return ['error'=>'U zaplaceného nebo zrušeného dokladu nelze číslo změnit.'];
+            // Neopravovat doklad, ktery byl predan postovni sluzbe.
+            foreach ($d['sentEmails'] ?? [] as $mail) {
+                if (empty($mail['accepted'])) continue;
+                $email=(string)($inv['customerEmail'] ?? '');
+                if ($email !== '' && strcasecmp((string)($mail['to'] ?? ''),$email) === 0
+                    && (str_contains((string)($mail['body'] ?? ''),'20260001')
+                        || str_contains((string)($mail['attachment'] ?? ''),'20260001')))
+                    return ['error'=>'Doklad již byl odeslán e-mailem. Číslo nelze bezpečně přepsat; nejprve řešte opravu vystaveného dokladu.'];
+            }
+            foreach ($d['invoices'] as $other) {
+                if (($other['id'] ?? '') !== $id && ($other['number'] ?? '') === '20260002')
+                    return ['error'=>'Číslo 20260002 je již obsazeno jiným dokladem.'];
+            }
+            $inv['number']='20260002';
+            // VS muze byt sdilenym identifikatorem rezervace. Nikdy jej automaticky neprepisovat.
+            $inv['numberCorrection']=[
+                'previous'=>'20260001','new'=>'20260002','at'=>date(DATE_ATOM),
+                'reason'=>'Oprava duplicitniho cisla na pokyn provozovatele'
+            ];
+            $d['invoiceSequences'] ??= [];
+            $d['invoiceSequences']['2026-deposit']=max(2,(int)($d['invoiceSequences']['2026-deposit'] ?? 0));
+            $save=true;
+            return ['number'=>$inv['number']];
+        }
+        return ['error'=>'Doklad nenalezen.'];
+    });
+    if (isset($result['error'])) err($result['error'],409);
+    send_json(['ok'=>true]+$result);
+}
+
 if ($action === 'update-invoice-due') {
     require_admin();
     $id=required_text($body['id'] ?? null,80,'ID dokladu');
