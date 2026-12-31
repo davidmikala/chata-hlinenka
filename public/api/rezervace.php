@@ -1770,7 +1770,7 @@ if ($action === 'correct-ruckova-deposit-number') {
     require_admin();
     $id=required_text($body['id'] ?? null,80,'ID dokladu');
     $result=data_store(static function(array &$d,bool &$save) use ($id):array {
-        foreach ($d['invoices'] ?? [] as &$inv) {
+        foreach ($d['invoices'] as &$inv) {
             if (($inv['id'] ?? '') !== $id) continue;
             $name=mb_strtolower(trim((string)($inv['customerName'] ?? '')),'UTF-8');
             if ($name !== 'pavlína ručková' || ($inv['type'] ?? '') !== 'deposit')
