@@ -35,10 +35,10 @@ code=$(curl -sS -o "$tmp/unauth" -w '%{http_code}' -H 'Content-Type: application
 test "$code" = 401
 curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" -H 'Content-Type: application/json' \
  --data '{"id":"ruckova-doc"}' "$api?action=correct-ruckova-deposit-number" |
- jq -e '.ok==true and .number=="20260002"'
+ jq -e '.ok==true and .number=="2026002"'
 curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" "$api?action=admin" |
- jq -e '.invoices[0].number=="2026001" and .invoices[1].number=="20260002" and .invoices[1].numberCorrection.previous=="Z2026-0001" and .invoiceSequences==null'
+ jq -e '.invoices[0].number=="2026001" and .invoices[1].number=="2026002" and .invoices[1].numberCorrection.previous=="Z2026-0001" and .invoiceSequences==null'
 code=$(curl -sS -o "$tmp/retry" -w '%{http_code}' -H "Cookie: HLINENKA_ADMIN=$sid" -H 'Content-Type: application/json' \
  --data '{"id":"ruckova-doc"}' "$api?action=correct-ruckova-deposit-number")
 test "$code" = 409
-echo 'PASS: oprava dokladu Pavliny na 20260002, zachovani Filipova cisla a auditni historie.'
+echo 'PASS: oprava dokladu Pavliny na 2026002, zachovani Filipova cisla a auditni historie.'
