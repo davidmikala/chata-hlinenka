@@ -23,15 +23,13 @@ jobs:
           npm run build
           node scripts/test-holiday-pricing.mjs
           bash scripts/test-invoice-number-fix.sh
-      - name: Pripravit PHP a frontend do samostatnych existujicich adresaru
+      - name: Pripravit PHP a samostatnou administraci
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p holiday-api holiday-site/assets
+          mkdir -p holiday-api holiday-admin
           cp dist/api/rezervace.php holiday-api/rezervace.php
-          cp dist/index.html holiday-site/index.html
-          cp dist/sprava-rezervaci.html holiday-site/sprava-rezervaci.html
-          cp dist/assets/index-*.js dist/assets/index-*.css holiday-site/assets/
+          cp dist/sprava-rezervaci.html holiday-admin/sprava-rezervaci.html
       - name: Publikovat PHP primo do existujici slozky api
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
@@ -44,7 +42,7 @@ jobs:
           server-dir: ./public_html/api/
           state-name: .ftp-deploy-holiday-api-state.json
           dangerous-clean-slate: false
-      - name: Publikovat web a DM bez zasahu do PHP
+      - name: Publikovat pouze DM bez zasahu do ostatnich souboru
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
           server: ${{ secrets.FTP_HOST }}
@@ -52,6 +50,6 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
-          local-dir: ./holiday-site/
+          local-dir: ./holiday-admin/
           server-dir: ./public_html/
-          state-name: .ftp-deploy-holiday-site-state.json
+          state-name: .ftp-deploy-holiday-admin-state.json
