@@ -23,7 +23,7 @@ d={
  }],
  'invoices':[
   {'id':'first','reservationId':'filip','type':'deposit','number':'2026001','status':'paid','amount':20000},
-  {'id':'ruckova-doc','reservationId':'ruckova','type':'deposit','number':'2026001','status':'issued','amount':10000,
+  {'id':'ruckova-doc','reservationId':'ruckova','type':'deposit','number':'Z2026-0001','status':'issued','amount':10000,
    'customerName':'Pavlína Ručková','customerEmail':'test@example.com'}
  ],
  'invoiceSequences':{'2026-deposit':1}
@@ -37,7 +37,7 @@ curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" -H 'Content-Type: application/json' \
  --data '{"id":"ruckova-doc"}' "$api?action=correct-ruckova-deposit-number" |
  jq -e '.ok==true and .number=="20260002"'
 curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" "$api?action=admin" |
- jq -e '.invoices[0].number=="2026001" and .invoices[1].number=="20260002" and .invoices[1].numberCorrection.previous=="2026001" and .invoiceSequences==null'
+ jq -e '.invoices[0].number=="2026001" and .invoices[1].number=="20260002" and .invoices[1].numberCorrection.previous=="Z2026-0001" and .invoiceSequences==null'
 code=$(curl -sS -o "$tmp/retry" -w '%{http_code}' -H "Cookie: HLINENKA_ADMIN=$sid" -H 'Content-Type: application/json' \
  --data '{"id":"ruckova-doc"}' "$api?action=correct-ruckova-deposit-number")
 test "$code" = 409
