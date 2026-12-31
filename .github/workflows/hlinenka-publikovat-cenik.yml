@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/hlinenka-publikovat-cenik.yml'
+      - 'public/api/rezervace.php'
+      - 'public/sprava-rezervaci.html'
   workflow_dispatch:
 permissions:
   contents: read
