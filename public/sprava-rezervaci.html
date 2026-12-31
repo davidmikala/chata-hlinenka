@@ -328,6 +328,9 @@ async function refresh(){
           && ['Z2026-0001','20260001','20260002'].includes(String(doc.number||''))
           ?'<button class="secondary" data-act="correct-ruckova-deposit-number" data-id="'+escapeHtml(doc.id)+'">Opravit číslo na 2026002</button>'
           :'')+
+        (doc.status==='issued' && ['deposit','full','balance'].includes(doc.type)
+          ?'<button class="danger" data-act="delete-invoice" data-id="'+escapeHtml(doc.id)+'" data-doc-number="'+escapeHtml(doc.number)+'">Smazat doklad</button>'
+          :'')+
         (doc.type==='balance' && doc.status==='issued'
           ?'<button class="secondary" data-act="edit-invoice-due" data-id="'+escapeHtml(doc.id)+'" data-due="'+escapeHtml(doc.due||balanceDue)+'">Upravit splatnost</button>'
           :'')+
@@ -502,6 +505,16 @@ byId('records').onclick=async(e)=>{
   if(act==='delete'&&!confirm('Opravdu odstranit tento záznam? Rezervace s fakturami nelze mazat.'))return;
   if(act==='rejected'&&!confirm('Opravdu zrušit/zamítnout termín? Pokud už vznikly doklady, zůstanou v evidenci.'))return;
   if(act==='retry'&&!confirm('Znovu odeslat upozornění na david@mikala.cz?'))return;
+  if(act==='delete-invoice'){
+    const number=button.dataset.docNumber||'';
+    if(!confirm('Opravdu smazat pouze doklad '+number+'? Rezervace zůstane zachována. Mazání se nepovolí, pokud je doklad uhrazený nebo odeslaný.'))return;
+    try{
+      const data=await post('delete-invoice',{id});
+      await refresh();
+      feedback('Doklad '+data.deletedNumber+' odstraněn. Rezervace zůstala zachována. Nyní můžete znovu kliknout na Vystavit zálohovou fakturu (bez odeslání).');
+    }catch(err){feedback(err.message,true);}
+    return;
+  }
   if(act==='correct-ruckova-deposit-number'){
     if(!confirm('Opravit číslo neuhrazené a neodeslané zálohové faktury Pavlíny Ručkové na 2026002? Odeslání neproběhne.'))return;
     try{

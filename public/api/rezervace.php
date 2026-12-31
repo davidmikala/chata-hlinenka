@@ -1821,6 +1821,68 @@ if ($action === 'correct-ruckova-deposit-number') {
     send_json(['ok'=>true]+$result);
 }
 
+// Smazani omylem vystaveneho, dosud NEODESLANEHO a NEUHRAZENEHO dokladu.
+// Rezervace zustava zachovana. Neprovadime recyklaci jiz pouzitych cisel.
+if ($action === 'delete-invoice') {
+    require_admin();
+    $invoiceId=required_text($body['id'] ?? null,80,'ID dokladu');
+    $result=data_store(static function(array &$d,bool &$save) use ($invoiceId):array {
+        $at=null;
+        foreach ($d['invoices'] ?? [] as $idx=>$doc) {
+            if (($doc['id'] ?? '') === $invoiceId) { $at=$idx; break; }
+        }
+        if ($at === null) return ['error'=>'Doklad nenalezen.'];
+        $inv=$d['invoices'][$at];
+        if (!in_array(($inv['type'] ?? ''),['deposit','full','balance'],true))
+            return ['error'=>'Vyúčtovací doklady se tímto způsobem nesmažou.'];
+        if (($inv['status'] ?? '') !== 'issued' || !empty($inv['paidAt']))
+            return ['error'=>'Uhrazený nebo stornovaný doklad nelze smazat.'];
+        $recordIdx=null;
+        foreach ($d['records'] ?? [] as $idx=>$r) {
+            if (($r['id'] ?? '') === ($inv['reservationId'] ?? '')) { $recordIdx=$idx; break; }
+        }
+        if ($recordIdx === null) return ['error'=>'Nenalezena navázaná rezervace.'];
+        $r=&$d['records'][$recordIdx];
+        if (!empty($r['depositPaidAt']) || !empty($r['fullPaidAt']) || !empty($r['balancePaidAt'])
+            || (int)($r['depositAmountPaid'] ?? 0)>0)
+            return ['error'=>'Rezervace má zaznamenanou platbu. Doklad nelze odstranit.'];
+        if (in_array(($inv['type'] ?? ''),['deposit','full'],true)
+            && ($r['status'] ?? '') !== 'awaiting_deposit')
+            return ['error'=>'Zálohový doklad lze odstranit jen u rezervace čekající na zálohu.'];
+        $number=(string)($inv['number'] ?? '');
+        $to=(string)($inv['customerEmail'] ?? '');
+        foreach ($d['sentEmails'] ?? [] as $mail) {
+            if (empty($mail['accepted'])) continue;
+            $subject=(string)($mail['subject'] ?? '');
+            $body=(string)($mail['body'] ?? '');
+            $attachment=(string)($mail['attachment'] ?? '');
+            $linkedEmail=$to !== '' && strcasecmp((string)($mail['to'] ?? ''),$to) === 0;
+            $mentionsNumber=$number !== '' && (
+                str_contains($subject,$number)||str_contains($body,$number)||str_contains($attachment,$number));
+            if ($linkedEmail && ($mentionsNumber || (str_contains(mb_strtolower($subject,'UTF-8'),'zálohov')
+                && ($inv['type'] ?? '') === 'deposit')))
+                return ['error'=>'Doklad již může být odeslán e-mailem. Z bezpečnostních důvodů jej nelze smazat.'];
+        }
+        $d['deletedInvoices'] ??= [];
+        $d['deletedInvoices'][]=[
+            'invoice'=>$inv,'deletedAt'=>date(DATE_ATOM),
+            'reason'=>'Chybný neodeslaný a neuhrazený doklad smazaný administrátorem'
+        ];
+        array_splice($d['invoices'],$at,1);
+        if (($inv['type'] ?? '') === 'deposit' || ($inv['type'] ?? '') === 'full') {
+            $r['status']='pending';
+            unset($r['invoiceDepositId'],$r['invoiceFullId'],$r['paymentVs']);
+        } elseif (($inv['type'] ?? '') === 'balance') {
+            unset($r['invoiceBalanceId']);
+        }
+        $r['updatedAt']=date(DATE_ATOM);
+        $save=true;
+        return ['deletedNumber'=>$number,'reservationId'=>$r['id'],'nextAction'=>($r['status'] ?? '')==='pending'?'issue-deposit':'none'];
+    });
+    if (isset($result['error'])) err($result['error'],409);
+    send_json(['ok'=>true]+$result);
+}
+
 if ($action === 'update-invoice-due') {
     require_admin();
     $id=required_text($body['id'] ?? null,80,'ID dokladu');
