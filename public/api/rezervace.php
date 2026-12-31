@@ -1784,8 +1784,8 @@ if ($action === 'correct-ruckova-deposit-number') {
             }
             if (!$isRuckova || ($inv['type'] ?? '') !== 'deposit')
                 return ['error'=>'Tato oprava je určena pouze pro zálohovou fakturu Pavlíny Ručkové.'];
-            if (!in_array((string)($inv['number'] ?? ''),['2026001','20260001'],true))
-                return ['error'=>'Doklad nemá očekávané chybné číslo 2026001 ani 20260001.'];
+            if (!in_array((string)($inv['number'] ?? ''),['Z2026-0001','20260001'],true))
+                return ['error'=>'Doklad nemá očekávané chybné číslo Z2026-0001 ani 20260001.'];
             if (($inv['status'] ?? '') !== 'issued' || !empty($inv['paidAt']))
                 return ['error'=>'U zaplaceného nebo zrušeného dokladu nelze číslo změnit.'];
             // Neopravovat doklad, ktery byl predan postovni sluzbe.
@@ -1794,9 +1794,9 @@ if ($action === 'correct-ruckova-deposit-number') {
                 $email=(string)($inv['customerEmail'] ?? '');
                 if ($email !== '' && strcasecmp((string)($mail['to'] ?? ''),$email) === 0
                     && ((str_contains((string)($mail['body'] ?? ''),'20260001')
-                        || str_contains((string)($mail['body'] ?? ''),'2026001')
+                        || str_contains((string)($mail['body'] ?? ''),'Z2026-0001')
                         || str_contains((string)($mail['attachment'] ?? ''),'20260001')
-                        || str_contains((string)($mail['attachment'] ?? ''),'2026001'))))
+                        || str_contains((string)($mail['attachment'] ?? ''),'Z2026-0001'))))
                     return ['error'=>'Doklad již byl odeslán e-mailem. Číslo nelze bezpečně přepsat; nejprve řešte opravu vystaveného dokladu.'];
             }
             foreach ($d['invoices'] as $other) {
