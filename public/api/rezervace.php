@@ -989,9 +989,9 @@ function document_number(array &$d, string $type): string {
     }
     do {
         $max++;
-        if ($max > 9999) throw new LogicException('Číselná řada dokladů je vyčerpána.');
+        if ($max > 999) throw new LogicException('Číselná řada dokladů je vyčerpána.');
         $number=$type === 'deposit'
-            ? $year.str_pad((string)$max,4,'0',STR_PAD_LEFT)
+            ? $year.str_pad((string)$max,3,'0',STR_PAD_LEFT)
             : $prefixes[$type].$year.'-'.str_pad((string)$max,4,'0',STR_PAD_LEFT);
     } while (isset($used[$number]));
     $d['invoiceSequences'][$key]=$max;
@@ -1784,8 +1784,8 @@ if ($action === 'correct-ruckova-deposit-number') {
             }
             if (!$isRuckova || ($inv['type'] ?? '') !== 'deposit')
                 return ['error'=>'Tato oprava je určena pouze pro zálohovou fakturu Pavlíny Ručkové.'];
-            if (!in_array((string)($inv['number'] ?? ''),['Z2026-0001','20260001'],true))
-                return ['error'=>'Doklad nemá očekávané chybné číslo Z2026-0001 ani 20260001.'];
+            if (!in_array((string)($inv['number'] ?? ''),['Z2026-0001','20260001','20260002'],true))
+                return ['error'=>'Doklad nemá očekávané chybné číslo Z2026-0001, 20260001 nebo 20260002.'];
             if (($inv['status'] ?? '') !== 'issued' || !empty($inv['paidAt']))
                 return ['error'=>'U zaplaceného nebo zrušeného dokladu nelze číslo změnit.'];
             // Neopravovat doklad, ktery byl predan postovni sluzbe.
@@ -1800,14 +1800,14 @@ if ($action === 'correct-ruckova-deposit-number') {
                     return ['error'=>'Doklad již byl odeslán e-mailem. Číslo nelze bezpečně přepsat; nejprve řešte opravu vystaveného dokladu.'];
             }
             foreach ($d['invoices'] as $other) {
-                if (($other['id'] ?? '') !== $id && ($other['number'] ?? '') === '20260002')
-                    return ['error'=>'Číslo 20260002 je již obsazeno jiným dokladem.'];
+                if (($other['id'] ?? '') !== $id && ($other['number'] ?? '') === '2026002')
+                    return ['error'=>'Číslo 2026002 je již obsazeno jiným dokladem.'];
             }
             $previousNumber=(string)$inv['number'];
-            $inv['number']='20260002';
+            $inv['number']='2026002';
             // VS muze byt sdilenym identifikatorem rezervace. Nikdy jej automaticky neprepisovat.
             $inv['numberCorrection']=[
-                'previous'=>$previousNumber,'new'=>'20260002','at'=>date(DATE_ATOM),
+                'previous'=>$previousNumber,'new'=>'2026002','at'=>date(DATE_ATOM),
                 'reason'=>'Oprava duplicitniho cisla na pokyn provozovatele'
             ];
             $d['invoiceSequences'] ??= [];
