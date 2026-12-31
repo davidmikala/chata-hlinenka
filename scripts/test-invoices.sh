@@ -52,7 +52,7 @@ request invoice-customer "$(jq -nc --arg id "$R" '{id:$id,name:"Zkusebni host",a
 request decision "$(jq -nc --arg id "$R" '{id:$id,status:"awaiting_deposit"}')" | jq -e '.ok==true and .invoice != null'
 curl -fsS "$API?action=calendar" | jq -e '.occupied|length==0'
 get_admin | jq -e '.invoices|length==1'
-get_admin | jq -e '.invoices[0].type=="deposit" and .invoices[0].amount==10000 and (.invoices[0].number|test("^20[0-9]{6}$"))'
+get_admin | jq -e '.invoices[0].type=="deposit" and .invoices[0].amount==10000 and (.invoices[0].number|test("^20[0-9]{5}$"))'
 python3 - "$TEMP_DIR/last-email.eml" deposit <<'PY'
 import sys,email
 from email import policy
