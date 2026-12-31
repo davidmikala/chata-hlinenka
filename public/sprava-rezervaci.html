@@ -325,7 +325,7 @@ async function refresh(){
         '<div class="row"><a target="_blank" rel="noopener noreferrer" href="/api/rezervace.php?action=invoice-view&amp;token='+escapeHtml(doc.token)+'">'+escapeHtml(doc.number)+'</a>'+
         '<span>'+({deposit:'Zálohová faktura (50 %)',balance:'Výzva k doplatku',full:'Faktura za celý pobyt (100 %)',final:'Vyúčtovací faktura'})[doc.type]+' · '+money(doc.amount)+' · '+({issued:'Vystaveno',paid:'Zaplaceno',cancelled:'Zrušeno'})[doc.status]+(doc.type==='balance'?' · Splatnost '+pretty(doc.due||balanceDue):'')+'</span>'+
         (doc.type==='deposit' && doc.status==='issued'
-          && ['2026001','20260001'].includes(String(doc.number||''))
+          && ['Z2026-0001','20260001'].includes(String(doc.number||''))
           ?'<button class="secondary" data-act="correct-ruckova-deposit-number" data-id="'+escapeHtml(doc.id)+'">Opravit číslo na 20260002</button>'
           :'')+
         (doc.type==='balance' && doc.status==='issued'
