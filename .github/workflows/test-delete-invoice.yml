@@ -1,0 +1,25 @@
+name: Hlinenka - smazani chybneho dokladu bez rezervace
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'public/api/rezervace.php'
+      - 'public/sprava-rezervaci.html'
+      - 'scripts/test-delete-invoice.sh'
+      - '.github/workflows/test-delete-invoice.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          php -l public/api/rezervace.php
+          npm ci
+          npm run build
+          bash scripts/test-delete-invoice.sh
