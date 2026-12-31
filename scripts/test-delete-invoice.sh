@@ -39,7 +39,7 @@ curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" -H 'Content-Type: application/json' \
  --data '{"id":"ruckova-doc"}' "$api?action=delete-invoice" |
  jq -e '.ok==true and .deletedNumber=="Z2026-0001" and .nextAction=="issue-deposit"'
 curl -fsS -H "Cookie: HLINENKA_ADMIN=$sid" "$api?action=admin" |
- jq -e '.records|length==1 and .[0].status=="pending" and (.invoices|length==1) and .invoices[0].number=="2026001"'
+ jq -e '(.records|length)==1 and .records[0].status=="pending" and (.invoices|length)==1 and .invoices[0].number=="2026001"'
 python3 - <<'PY'
 import json
 with open('.hlinenka-private/reservations.json',encoding='utf-8') as f:d=json.load(f)
