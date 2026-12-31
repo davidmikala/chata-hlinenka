@@ -52,7 +52,7 @@ request invoice-customer "$(jq -nc --arg id "$R" '{id:$id,name:"Zkusebni host",a
 request decision "$(jq -nc --arg id "$R" '{id:$id,status:"awaiting_deposit"}')" | jq -e '.ok==true and .invoice != null'
 curl -fsS "$API?action=calendar" | jq -e '.occupied|length==0'
 get_admin | jq -e '.invoices|length==1'
-get_admin | jq -e '.invoices[0].type=="deposit" and .invoices[0].amount==10000 and (.invoices[0].number|test("^Z[0-9]{4}-0001$"))'
+get_admin | jq -e '.invoices[0].type=="deposit" and .invoices[0].amount==10000 and (.invoices[0].number|test("^20[0-9]{6}$"))'
 python3 - "$TEMP_DIR/last-email.eml" deposit <<'PY'
 import sys,email
 from email import policy
@@ -60,7 +60,7 @@ from email.parser import BytesParser
 msg=BytesParser(policy=policy.default).parsebytes(open(sys.argv[1],"rb").read())
 pdfs=[p for p in msg.walk() if p.get_content_type()=="application/pdf"]
 assert msg.get_content_type()=="multipart/mixed", msg.get_content_type()
-assert len(pdfs)==1 and pdfs[0].get_filename().startswith("Z20")
+assert len(pdfs)==1 and pdfs[0].get_filename().startswith("20")
 assert pdfs[0].get_payload(decode=True).startswith(b"%PDF-")
 assert "20000" not in pdfs[0].get_filename()
 PY
