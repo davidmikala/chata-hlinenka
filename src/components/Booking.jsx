@@ -12,7 +12,7 @@ const dateDiff = (a, b) => (Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:0
 const currency = (n) => Number(n).toLocaleString('cs-CZ') + ' Kč';
 const WEEKDAYS = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
 
-const APPROVED_PRICING = { offShort: 20000, offWeek: 28000, extraNight: 5000, summerShort: 28000, summerWeek: 35000, holidaySurcharge: 2000, holidaySurchargeEnabled: true };
+const APPROVED_PRICING = { offShort: 20000, offWeek: 28000, extraNight: 5000, summerShort: 25000, summerThree: 20000, summerWeek: 32000, holidaySurcharge: 2000, holidaySurchargeEnabled: true };
 
 function seasonForNight(iso) {
   const md = iso.slice(5);
@@ -49,6 +49,14 @@ function holidayDatesInStay(start,end) {
 
 // Balíčky podle schváleného ceníku. Nezobrazovat ceny za jednotlivé dny.
 // Stejná pravidla používá PHP při ukládání skutečné poptávky.
+function summerTurnus(start, end, nights) {
+  const arrive = new Date(start + 'T12:00:00Z').getUTCDay(); // 6 sobota, 3 streda
+  const leave = new Date(end + 'T12:00:00Z').getUTCDay();
+  if (nights === 4 && arrive === 6 && leave === 3) return 'summerShort';
+  if (nights === 3 && arrive === 3 && leave === 6) return 'summerThree';
+  if (nights === 7 && arrive === 6 && leave === 6) return 'summerWeek';
+  return null;
+}
 function quote(pricing, start, end) {
   if (!start || !end || end <= start) return null;
   const nights = dateDiff(start, end);
@@ -64,7 +72,7 @@ function quote(pricing, start, end) {
     seasons.add(seasonForNight(day));
   }
   const type = seasons.size === 1 ? [...seasons][0] : 'mixed';
-  const min = seasons.has('summer') ? 4 : 2;
+  const min = seasons.has('summer') ? 3 : 2;
   const label = {
     off: 'Mimo sezónu',
     summer: 'Letní prázdniny',
@@ -81,13 +89,9 @@ function quote(pricing, start, end) {
       total = weeks * p.offWeek + Math.min(p.offWeek, rest * p.extraNight);
     }
   } else if (nights >= min && type === 'summer') {
-    if (nights === 4) total = p.summerShort;
-    else if (nights <= 7) total = p.summerWeek;
-    else {
-      const weeks = Math.floor(nights / 7);
-      const rest = nights % 7;
-      total = weeks * p.summerWeek + rest * p.extraNight;
-    }
+    const turnus = summerTurnus(start, end, nights);
+    if (turnus) total = p[turnus];
+    // Ostatni letni terminy zpracovat individualne, ne nacenit nespravnou sazbou.
   }
   const baseTotal = total;
   const holidayDates = holidayDatesInStay(start, end);
@@ -154,7 +158,8 @@ export default function Booking() {
   const currentQuote = quote(pricing, start, end);
   const lastMinutePayment = Boolean(start && dateDiff(today, start) >= 0 && dateDiff(today, start) <= 5);
   const conflict = Boolean(start && end && occupied.some((r) => start < r.end && end > r.start));
-  const validDates = loaded && currentQuote && currentQuote.nights >= currentQuote.min && !conflict && start >= today;
+  const validDates = loaded && currentQuote && currentQuote.nights >= currentQuote.min
+    && currentQuote.total !== null && !conflict && start >= today;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -233,6 +238,11 @@ export default function Booking() {
           <p className="eyebrow">Rezervace</p>
           <h2 className="h1">Vyberte si svůj termín</h2>
           <p>Na samotě u lesa. Celá chata jen pro vás. Vyberte termín a pošlete nám nezávaznou poptávku.</p>
+          <div className="booking__summer-notice">
+            <strong>Letní prázdniny i na kratší pobyty!</strong>
+            <span>So–St (4 noci) · St–So (3 noci) · So–So (7 nocí)</span>
+            <small>25 000 Kč · 20 000 Kč · 32 000 Kč za celý pobyt. Vybírejte příjezd a odjezd v kalendáři.</small>
+          </div>
         </header>
         <div className="booking__layout" data-reveal>
           <div className="booking__calendar-box">
@@ -304,6 +314,7 @@ export default function Booking() {
                       <span>Včetně svátečního příplatku {currency(currentQuote.holidaySurchargeApplied)} za celý pobyt (základ {currency(currentQuote.baseTotal)}).</span>
                     )}
                     {currentQuote.nights < currentQuote.min && <span className="booking__invalid">Minimální délka pobytu: {currentQuote.min} nocí.</span>}
+                    {currentQuote.type === 'summer' && currentQuote.total === null && currentQuote.nights >= currentQuote.min && <span className="booking__invalid">V létě rezervujte So–St (4 noci), St–So (3 noci) nebo So–So (7 nocí). Pro jiný termín nás kontaktujte.</span>}
                     <small>Doplatek ceny ubytování je splatný nejpozději 5 kalendářních dnů před příjezdem. Cena dle schváleného ceníku za celý pobyt. Termín i konečnou cenu potvrdíme osobně. Cena pobytu nezahrnuje spotřebovanou elektrickou energii (7 Kč/kWh). Vratná kauce činí 5 000 Kč a není součástí ceny.</small>
                     {lastMinutePayment && <small><strong>Rezervace na poslední chvíli:</strong> Do příjezdu zbývá nejvýše 5 dní. Po odsouhlasení nabídky zašleme e-mailem fakturu na celou cenu pobytu (100 %) v příloze PDF. Termín potvrdíme po přijetí platby.</small>}
                   </>
